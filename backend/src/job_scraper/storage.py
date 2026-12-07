@@ -1,0 +1,364 @@
+import json
+import sqlite3
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+from pydantic import BaseModel
+
+from job_scraper.models import ExtractedPosting, JobDigest, JobPosting, JobPostingCard
+
+DB_PATH = Path(__file__).resolve().parents[2] / "stories.db"
+
+
+SELECT_NEW_POSTINGS = """
+SELECT posting_id, source, company, title, description, compensation,
+    job_url, apply_url, location, stack, remote, workplace_type
+FROM postings
+WHERE first_seen > ?
+ORDER BY company, title
+"""
+
+POSTINGS_UPSERT = """
+INSERT INTO postings (
+    posting_id, source, company, title, job_url, apply_url,
+    description, compensation, location, stack, remote, workplace_type,
+    posted_at, first_seen, last_seen
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(source, posting_id) DO UPDATE SET
+    company         = excluded.company,
+    title           = excluded.title,
+    job_url         = excluded.job_url,
+    apply_url       = excluded.apply_url,
+    description     = excluded.description,
+    compensation    = COALESCE(excluded.compensation, postings.compensation),
+    location        = excluded.location,
+    stack           = excluded.stack,
+    remote          = excluded.remote,
+    workplace_type  = excluded.workplace_type,
+    posted_at       = COALESCE(excluded.posted_at, postings.posted_at),
+    last_seen       = excluded.last_seen,
+    closed_at       = NULL
+"""
+
+EXTRACTIONS_UPSERT = """
+INSERT INTO extractions (
+    posting_id, source, is_job_posting, company, title, location, employment, compensation, stack, remote, extracted_at
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(source, posting_id) DO UPDATE SET
+    is_job_posting  = excluded.is_job_posting,
+    company         = excluded.company,
+    title           = excluded.title,
+    location        = excluded.location,
+    employment      = excluded.employment,
+    compensation    = excluded.compensation,
+    stack           = excluded.stack,
+    remote          = excluded.remote,
+    extracted_at    = excluded.extracted_at
+"""
+
+APPLICATION_UPSERT = """
+INSERT INTO applications (
+    source, posting_id, applied, applied_at, company, title, job_url
+)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(source, posting_id) DO UPDATE SET
+    applied     = excluded.applied,
+    applied_at  = excluded.applied_at
+"""
+
+
+def _parse_row[T: BaseModel](model: type[T], row: sqlite3.Row) -> T:
+    data = dict(row)
+    data["stack"] = json.loads(data.get("stack") or "[]")
+
+    return model(**data)
+
+
+def search_postings(
+    conn: sqlite3.Connection,
+    title_include: list[str] | None = None,
+    title_exclude: list[str] | None = None,
+    description_include: list[str] | None = None,
+    remote_only: bool = False,
+    source: str | None = None,
+    since: str | None = None,
+) -> list[JobPostingCard]:
+    clauses: list[str] = []
+    clauses.append(
+        "((p.closed_at IS NULL AND p.dismissed_at IS NULL) OR COALESCE(a.applied, 0) = 1)"
+    )
+
+    params: list = []
+
+    if title_include:
+        ors = " OR ".join("LOWER(p.title) LIKE ?" for _ in title_include)
+        clauses.append(f"({ors})")
+        params.extend(f"%{t.lower()}%" for t in title_include)
+
+    if title_exclude:
+        for term in title_exclude:
+            clauses.append("LOWER(p.title) NOT LIKE ?")
+            params.append(f"%{term.lower()}%")
+
+    if description_include:
+        ors = " OR ".join("LOWER(p.description) LIKE ?" for _ in description_include)
+        clauses.append(f"({ors})")
+        params.extend(f"%{d.lower()}%" for d in description_include)
+
+    if remote_only:
+        clauses.append("p.remote = 1")
+
+    if source:
+        clauses.append("p.source = ?")
+        params.append(source)
+
+    if since:
+        clauses.append("p.first_seen > ?")
+        params.append(since)
+
+    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+
+    sql = f"""
+        SELECT p.posting_id, p.source, p.company, p.title, p.job_url, 
+                p.compensation, p.location, p.stack, p.remote, p.first_seen, p.posted_at,
+                COALESCE(a.applied, 0) AS applied, a.applied_at
+        FROM postings p
+        LEFT JOIN applications a
+            ON a.source = p.source AND a.posting_id = p.posting_id
+        {where}
+        ORDER BY p.company, p.title
+    """
+
+    cursor = conn.execute(sql, params)
+
+    return [_parse_row(JobPostingCard, row) for row in cursor.fetchall()]
+
+
+def get_posting(conn, source: str, posting_id: str) -> JobPosting | None:
+    row = conn.execute(
+        """
+        SELECT p.*, COALESCE(a.applied, 0) AS applied, a.applied_at
+        FROM postings p
+        LEFT JOIN applications a
+            ON a.source = p.source AND  a.posting_id = p.posting_id
+        WHERE p.source = ? AND p.posting_id = ?
+    """,
+        (source, posting_id),
+    ).fetchone()
+
+    if row is None:
+        return None
+
+    return _parse_row(JobPosting, row)
+
+
+def now() -> str:
+    return datetime.now(UTC).isoformat()
+
+
+def get_connection(path: str | Path = DB_PATH) -> sqlite3.Connection:
+    conn = sqlite3.connect(path, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=5000")
+
+    return conn
+
+
+def save_postings(conn: sqlite3.Connection, postings: list[JobPosting]) -> None:
+    timestamp = now()
+
+    rows = [
+        (
+            posting.posting_id,
+            posting.source,
+            posting.company,
+            posting.title,
+            posting.job_url,
+            posting.apply_url,
+            posting.description,
+            posting.compensation,
+            posting.location,
+            json.dumps(posting.stack),
+            posting.remote,
+            posting.workplace_type,
+            posting.posted_at,
+            timestamp,
+            timestamp,
+        )
+        for posting in postings
+    ]
+
+    with conn:
+        conn.executemany(POSTINGS_UPSERT, rows)
+
+
+def new_posting_since(conn: sqlite3.Connection, timestamp: str) -> list[JobPosting]:
+    cursor = conn.execute(SELECT_NEW_POSTINGS, (timestamp,))
+
+    return [_parse_row(JobPosting, row) for row in cursor.fetchall()]
+
+
+def get_extractions(
+    conn: sqlite3.Connection, source: str, postings_ids: list[str]
+) -> dict[str, ExtractedPosting]:
+    if not postings_ids:
+        return {}
+
+    placeholders = ",".join("?" for _ in postings_ids)
+    sql = f"""
+        SELECT posting_id, is_job_posting, company, title, location, employment, compensation, stack, remote
+        FROM extractions
+        WHERE source = ? AND posting_id IN ({placeholders})
+    """
+
+    cursor = conn.execute(sql, (source, *postings_ids))
+    out = {}
+
+    for row in cursor.fetchall():
+        data = dict(row)
+        posting_id = data.pop("posting_id")
+        data["stack"] = json.loads(data["stack"] or "[]")
+        out[posting_id] = ExtractedPosting(**data)
+
+    return out
+
+
+def save_extractions(
+    conn: sqlite3.Connection, source: str, extractions: dict[str, ExtractedPosting]
+) -> None:
+    timestamp = now()
+
+    rows = [
+        (
+            posting_id,
+            source,
+            e.is_job_posting,
+            e.company,
+            e.title,
+            e.location,
+            e.employment,
+            e.compensation,
+            json.dumps(e.stack),
+            e.remote,
+            timestamp,
+        )
+        for posting_id, e in extractions.items()
+    ]
+
+    with conn:
+        conn.executemany(EXTRACTIONS_UPSERT, rows)
+
+
+def set_applied(
+    conn: sqlite3.Connection, source: str, posting_id: str, applied: bool
+) -> None:
+    row = conn.execute(
+        "SELECT company, title, job_url FROM postings WHERE source = ? AND posting_id = ?",
+        (source, posting_id),
+    ).fetchone()
+
+    if row is None:
+        raise ValueError(f"No posting {source}/{posting_id}")
+
+    with conn:
+        conn.execute(
+            APPLICATION_UPSERT,
+            (
+                source,
+                posting_id,
+                int(applied),
+                now() if applied else None,
+                row["company"],
+                row["title"],
+                row["job_url"],
+            ),
+        )
+
+
+def get_digest(
+    conn: sqlite3.Connection, source: str, posting_id: str
+) -> JobDigest | None:
+    row = conn.execute(
+        "SELECT digest FROM digests WHERE source = ? AND posting_id = ?",
+        (source, posting_id),
+    ).fetchone()
+
+    if row is None:
+        return None
+
+    return JobDigest.model_validate_json(row["digest"])
+
+
+def save_digest(
+    conn: sqlite3.Connection,
+    source: str,
+    posting_id: str,
+    digest: JobDigest,
+    model: str,
+) -> None:
+    with conn:
+        conn.execute(
+            """
+            INSERT INTO digests (source, posting_id, digest, model, created_at)
+            VALUES (?, ?, ?, ?, ?)
+            ON CONFLICT(source, posting_id) DO UPDATE SET
+                digest      = excluded.digest,
+                model       = excluded.model,
+                created_at  = excluded.created_at
+            """,
+            (source, posting_id, digest.model_dump_json(), model, now()),
+        )
+
+
+def count_open(conn: sqlite3.Connection, source: str, company: str | None) -> int:
+    sql = "SELECT COUNT(*) FROM postings WHERE source = ? AND closed_at IS NULL"
+    params: list[str] = [source]
+
+    if company is not None:
+        sql += " AND company = ?"
+        params.append(company)
+
+    return conn.execute(sql, params).fetchone()[0]
+
+
+def close_unseen(
+    conn: sqlite3.Connection, source: str, company: str | None, since: str
+) -> int:
+    sql = "UPDATE postings SET closed_at = ? WHERE source = ? AND last_seen < ? AND closed_at IS NULL"
+    params: list[str] = [now(), source, since]
+
+    if company is not None:
+        sql += " AND company = ?"
+        params.append(company)
+
+    with conn:
+        cursor = conn.execute(sql, params)
+
+    return cursor.rowcount
+
+
+def set_dismissed(
+    conn: sqlite3.Connection, source: str, posting_id: str, dismissed: bool
+) -> bool:
+    with conn:
+        cursor = conn.execute(
+            "UPDATE postings SET dismissed_at = ? WHERE source = ? AND posting_id = ?",
+            (now() if dismissed else None, source, posting_id),
+        )
+
+    return cursor.rowcount > 0
+
+
+def close_stale(conn: sqlite3.Connection, days: int = 14) -> int:
+    cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+
+    with conn:
+        cursor = conn.execute(
+            "UPDATE postings SET closed_at =? WHERE closed_at IS NULL AND last_seen < ?",
+            (now(), cutoff),
+        )
+
+    return cursor.rowcount

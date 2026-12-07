@@ -1,0 +1,215 @@
+ashby:
+  - notion
+  - linear
+  - ramp
+  - trading212
+  - lemfi
+  - gooddata
+  - secfix
+  - welltech
+  - starbridge
+  - aiuc
+  - artificialanalysis
+  - category-labs
+  - chariotclaims
+  - checkly
+  - close
+  - colonist
+  - comity
+  - deepl
+  - deeter-analytics
+  - duck-duck-go
+  - hiya
+  - langfuse
+  - latchbio
+  - livekit
+  - mastra
+  - middesk
+  - neon
+  - odyssey
+  - oscilar
+  - permitflow
+  - prior-labs
+  - productgenius
+  - reframesystems
+  - runway-ml
+  - sentilink
+  - smarkets
+  - stream
+  - tolmo
+  - turquoise-health
+
+dice:
+  - https://www.dice.com/jobs/q-java-engineer-jobs?filters.postedDate=SEVEN&filters.workplaceTypes=Remote
+
+greenhouse:
+  - stripe
+  - figma
+  - formativgroup
+  - encora10
+  - capco
+  - attentive
+  - blackcanyonconsulting
+  - discord
+  - mattermost
+  - novacredit
+  - oklo
+  - relativity
+  - wikimedia
+  - sourcegraph91
+
+lever:
+  - loftorbital
+
+peraton:
+  host: 0sfa93uvoi81xr4ep-1.a1.typesense.net
+  api_key: BG8fRMAv3dN6FCJpMgWTj3Z8nFzxv2UK
+
+workable:
+  - id: 17tsv5sXUtzSroRNNjzQs4
+    company: ottimate
+    filters:
+      departments: [R&D]
+  - id: mjBpBXPRi9Dfsb8C6ekTGe
+    company: aran-industries
+    filters:
+      departments: [Software]
+  - id: nUpbbMv7fST2gPWZak3ctM
+    company: oath
+    filters:
+      departments: [Product]
+  - id: nApnpZ9oY2koxJt1dUr2uZ
+    company: runware
+    filters:
+      departments: [Engineering Team]
+  - id: oh5ERoGwd9ChybHxk1Ny4C
+    company: sharetec
+    filters:
+      departments: [Technology]
+  - id: 1Kzg5hPY9JwxBVeFmYzDH4
+    company: evisit
+    filters:
+      departments: [Engineering]
+  - id: tzJ2Win5SoWhhZerQWrMjH
+    company: bask-health
+    filters:
+      departments: [Engineering]
+  - id: reRpPCDHN6my24gBpLK4dZ
+    company: whitespace
+    filters:
+      departments: [Engineering]
+  - id: 4zTVt86KzvdQMQgQMeRv7f
+    company: interimage
+  - id: 46xno2GxHcqGc68YX9vWUQ
+    company: invicti-security
+  - id: rZsvnSviFJXpkjBSspwhmm
+    company: openmined
+    filters:
+      departments: [Engineering]
+  - id: oQX9EJUirabitJFyGWA1dU
+    company: stellar-cyber
+    filters:
+      departments: ["050000 Engineering"]
+  - id: jWZKMxKBEEErDxkT9zUjge
+    company: aradigm
+  - id: hcJWuWdg5ATKRL6q4cPBVH
+    company: domaintools
+    filters:
+      departments: [Engineering]
+  - id: drvYvJpGdNP9fd4V24UAhB
+    company: newrich-network
+    filters:
+      departments: [Engineering]
+  - id: k2E8uRLJaqV8qQDdQHzTkn
+    company: worth-ai
+    filters:
+      departments: [Engineering]
+  - id: oCzdCMk81WprR1TFLoVHwQ
+    company: revstar
+  - id: 4FRrAopMiPdDhXKaQoRPoK
+    company: facilities-management-express
+    filters:
+      departments: [Engineering] 
+  - id: pU5AJqs7fJqdvfUwjacT87
+    company: upsmith
+  - id: sJUKvzuwkZUks5P23HYp2P
+    company: tiger-analytics
+    filters:
+      departments: [Data Science]
+  - id: v4agMYDEtHqTgXC7d6vQLn
+    company: neurohire-ai
+  - id: oTNE98VNbukSTLcu51xTnx
+    company: innovaccer
+    filters:
+      departments: [Engineering And Analytics]
+  - id: i7bvgtD9zMBw8pksaJ6inV
+    company: valsoft
+    filters:
+      departments: [Research & Development]
+  - id: kGFRRrnJdE3nstsjouqNAc
+    company: atria-health
+  - id: w7ZXvYKbvVRTxGzd6wvA3a
+    company: burq
+    filters:
+      departments: [Engineering]
+  - id: gUoUNid2RSFNTLynjVyFJb
+    company: multi-media
+    filters:
+      departments: [Software Engineering]
+  - id: o9ey7fdBiikGMGn66WCt68
+    company: quantic
+    filters:
+      departments: [Engineering]
+  - id: 7LbkoYTXvrmjQbFYRuYyad
+    company: serko
+    filters:
+      departments: [Serko.ai]
+  - id: 8RQc7QJMFJHvdvgKvZ7zTo
+    company: crewai
+    filters:
+      departments: [Engineering]
+  - id: kHiKHbckrLsUZMx4oau2Pe
+    company: chipply
+    filters:
+      departments: [Engineering]
+  - id: iPxM1t2yprTcWYodwEgZAe
+    company: ivyhill-technologies
+  - id: 4WAPwa8ZbVsFFRGrTJFRJ8
+    company: geovisual-analytics
+  - id: pUGkXRXCR8TiwJV6hWyFYB
+    company: peregrine-advisors
+    filters:
+      departments: [Peregrine Advisors]
+  - id: fLVDJWjxZHJkqVg56N5HzR
+    company: clever-benefits
+  - id: 5ErCjQrw6G4QCyNL7kiKAz
+    company: raydar
+  - id: mys3rnjh4iJKUK9w7HGpEC
+    company: fuse-energy
+  - id: w2zHEeysMHvSbKNTHnZAfB
+    company: continuum-resource-network
+  - id: nbJudYViLHJ75dT4Y5WFip
+    company: transform9
+    filters:
+      departments: [Engineering]
+  - id: jUc37D4aDoeN33ZUj3qibv
+    company: ignite-it
+  - id: sJUKvzuwkZUks5P23HYp2P
+    company: tiger-analytics
+    filters:
+      departments: [Data Science, MLE]
+
+workday:
+  - https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite?locationHierarchy2=0c3f5f117e9a0101f63dc469c3010000&locationHierarchy1=2fcb99c455831013ea52fb338f2932d8&jobFamilyGroup=0c40f6bd1d8f10ae43ffaefd46dc7e78&jobFamilyGroup=0c40f6bd1d8f10ae43ffbd1459047e84
+  - https://capitalone.wd12.myworkdayjobs.com/Capital_One?timeType=2ed180e199081055c65d9d6853aa022d&workerSubType=a12c70bf789e10572aab8e8909a619ae&jobFamilyGroup=a12c70bf789e105802e9e79458dc29ab&jobFamilyGroup=23c40d87cd84100035bd7d9296540000&locations=af51744fb4fc010ca9b81af56b6b0000
+  - https://cigna.wd5.myworkdayjobs.com/cignacareers?timeType=4886bc508ff0016547defe15cc085300&Location_Country=bc33aa3152ec42d4995f4791a106ed09&jobFamilyGroup=b7947bbbfff20176f0ee1016390c8d16&workerSubType=b7947bbbfff201736e93f98c340c7608
+  - https://relx.wd3.myworkdayjobs.com/en-US/relx?Country___Territory=bc33aa3152ec42d4995f4791a106ed09&jobFamilyGroup=8c5fc5940f0b01ba8d012114be0035b9&workerSubType=8c5fc5940f0b01245710e9bab000af0f
+  - https://bah.wd1.myworkdayjobs.com/en-US/bah_jobs?timeType=1fdcf957357510d98e86c29e498b088f&jobFamilyGroup=1fdcf957357510db71b852c4ebf522a6&jobFamilyGroup=1fdcf957357510db71b84de9df3222a4&workerSubType=12aea2bdfbdb10dbf53bd50202152a1b
+  - https://openlane.wd115.myworkdayjobs.com/en-US/OPENLANE_Careers/?primaryLocation=f1945455dade1001a7b22b5aeca70000&jobFamilyGroup=1feabb51d74b0122d6b8a81cb700682d&Location_Country=bc33aa3152ec42d4995f4791a106ed09
+  - https://cisco.wd5.myworkdayjobs.com/en-US/Cisco_Careers?timeType=672880041e5001a878ea77353f075800&jobFamilyGroup=2101eee3ea96016aef42a674fc016429&jobFamilyGroup=2101eee3ea96017b1ceba674fc016829&workerSubType=a5e1942e7b2c01f937db30106001b800
+  - https://kla.wd1.myworkdayjobs.com/en-US/Search/?Country=bc33aa3152ec42d4995f4791a106ed09&jobFamilyGroup=bcb876733f8601b7cce000ff551b9f1e&jobFamilyGroup=bcb876733f8601be109502ff551bab1e&jobFamilyGroup=bcb876733f8601a6969900ff551b9d1e&workerSubType=bcb876733f86019ab2b99a52051b260c
+  - https://crowdstrike.wd5.myworkdayjobs.com/crowdstrikecareers?locationCountry=bc33aa3152ec42d4995f4791a106ed09&Job_Family=1408861ee6e201641be2c2f6b000c00b&Job_Family=1408861ee6e20197f95adbf6b000d20b&workerSubType=f79adfd173da0111b8abd137e373b310
+  - https://zillow.wd5.myworkdayjobs.com/Zillow_Group_External?jobFamilyGroup=4b6600ad1be61000704d2b8e410a0000&workerSubType=156fb9a2f01c10bed80e140d011a9559&timeType=156fb9a2f01c10be203b6e91581a01d1&locations=bf3166a9227a01f8b514f0b00b147bc9
+  - https://humana.wd5.myworkdayjobs.com/Humana_External_Career_Site?timeType=0757333be977014cd461e76976c34500&workerSubType=fbb60995c9990107470f1034a7c4d106&jobFamilyGroup=fbb60995c999011d23ea024a15c58ec6&jobFamilyGroup=fbb60995c999019d8a70164a15c592c6&jobFamilyGroup=fbb60995c99901e15cebc24915c582c6&jobFamilyGroup=fbb60995c99901ad81e1cd4915c584c6&jobFamilyGroup=fbb60995c99901392fb3e14915c588c6&jobFamilyGroup=fbb60995c99901c989eaf74915c58cc6&jobFamilyGroup=fbb60995c99901ebd9a7d74915c586c6&jobFamilyGroup=fbb60995c99901de12ced94a15c5bac6&jobFamilyGroup=fbb60995c99901816b38ec4915c58ac6
+  - https://elevancehealth.wd1.myworkdayjobs.com/ANT?timeType=fc72a7094b6e01036c42a459499f0005&workerSubType=6e104d39c29601016c24d4417d560000&jobFamilyGroup=f42bff05a414010057201f1c4a500000
+  - https://paypal.wd1.myworkdayjobs.com/jobs?jobFamilyGroup=b00c2f6141401001c5f81018e4210000&jobFamilies=aacf3285c80f1001c4c166891c570000&jobFamilies=787ba46799031001c4d01588360e0000&jobFamilies=faedd7c80dd5102a1d99f311e73ae967&workerSubType=faedd7c80dd5102a186258300a47d47e&locations=bcdc9518960a010a964775ac2d24589a&locations=bcdc9518960a01ea70ec76ab2d24b099&locations=bcdc9518960a0193885068ab2d24a899&locations=bcdc9518960a01ed60c3fdab2d24089a&locations=bcdc9518960a013d33bc4bac2d243c9a&locations=bcdc9518960a01fd3226f8ab2d24049a

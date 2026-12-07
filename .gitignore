@@ -1,0 +1,54 @@
+.env
+**/.env
+.env.*
+!.env.example
+
+# SQLite (WAL mode creates -wal/-shm sidecar files)
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# Personal resume used by the LLM features (RESUME_PATH)
+backend/resume.*
+
+node_modules/
+.venv/
+dist/
+dist-ssr/
+*.local
+
+# Python tool caches
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+.coverage.*
+htmlcov/
+*.egg-info/
+build/
+*.tsbuildinfo
+
+# Logs
+logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+lerna-debug.log*
+
+# Editor
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

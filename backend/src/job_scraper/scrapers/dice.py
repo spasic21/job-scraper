@@ -1,0 +1,206 @@
+import asyncio
+import json
+import logging
+import re
+from typing import Any
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse, urlunparse
+
+import httpx
+from bs4 import BeautifulSoup
+from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
+
+from job_scraper.models import JobPosting
+from job_scraper.scrapers.utility import (
+    clean_description,
+    extract_stack,
+    is_retryable,
+    to_utc_iso,
+)
+
+logger = logging.getLogger(__name__)
+
+HEADERS = {"Accept": "text/html", "User-Agent": "Mozilla/5.0"}
+DEFAULT_SEARCHES = ("java", "python", "react")
+MAX_PAGES = 10
+DETAIL_CONCURRENCY = 2
+NEXT_PUSH = "self.__next_f.push("
+
+# /jobs (filters only) or Dice's path-based keyword pages like /jobs/q-java-jobs.
+# robots.txt disallows only the query-string form: /jobs?q=...
+ALLOWED_PATH = re.compile(r"^/jobs(?:/q-[^/]+-jobs)?/?$")
+
+
+def _job_list(page_html: str) -> dict[str, Any] | None:
+    """Extract the jobList object Next.js embeds in the search page."""
+
+    soup = BeautifulSoup(page_html, "lxml")
+    chunks: list[str] = []
+
+    for script in soup.select("script"):
+        text = script.get_text().strip()
+
+        if not text.startswith(NEXT_PUSH):
+            continue
+
+        try:
+            arr = json.loads(text.removeprefix(NEXT_PUSH).rstrip(";").removesuffix(")"))
+        except json.JSONDecodeError:
+            continue
+
+        if len(arr) > 1 and isinstance(arr[1], str):
+            chunks.append(arr[1])
+
+    payload = "".join(chunks)
+    key = '"jobList":'
+    start = payload.find(key)
+
+    if start == -1:
+        return None
+
+    job_list, _ = json.JSONDecoder().raw_decode(payload, start + len(key))
+
+    return job_list if isinstance(job_list, dict) else None
+
+def _job_posting_ld(page_html: str) -> dict[str, Any] | None:
+    """Extract the schema.org JobPosting from a detail page."""
+
+    soup = BeautifulSoup(page_html, "lxml")
+
+    for script in soup.select('script[type="application/ld+json"]'):
+        try:
+            data = json.loads(script.get_text(), strict=False)
+        except json.JSONDecodeError as exception:
+            logging.warning("Invalid JSON-LD (%s): %r", exception, script.get_text()[max(0, exception.pos - 60) : exception.pos + 60])
+            continue
+
+        items = data if isinstance(data, list) else data.get("@graph", [data])
+
+        for item in items:
+            if isinstance(item, dict) and item.get("@type") == "JobPosting":
+                return item
+
+    return None
+
+def _with_page(url: str, page: int) -> str:
+    parts = urlparse(url)
+    query = dict(parse_qsl(parts.query))
+    query["page"] = str(page)
+
+    return urlunparse(parts._replace(query=urlencode(query)))
+
+class DiceScraper:
+    source = "dice"
+    label = "dice"
+    closes_unseen = False   # "posted today" results roll over daily; close_stale handles closing
+
+    def __init__(self, search_urls: list[str], searches: tuple[str, ...] = DEFAULT_SEARCHES):
+        for url in search_urls:
+            parts = urlparse(url)
+
+            if not ALLOWED_PATH.match(parts.path) or "q" in parse_qs(parts.query, keep_blank_values=True):
+                raise ValueError(f"URL not allowed by Dice's robots.txt (no ?q= searches): {url}")
+
+        self.search_urls = search_urls
+        self.keywords = re.compile(rf"\b(?:{'|'.join(map(re.escape, searches))})\b", re.IGNORECASE)
+
+    # Slower backoff than the API scrapers: these are HTML pages on a site that blocks aggressive clients
+    @retry(
+        retry=retry_if_exception(is_retryable),
+        stop=stop_after_attempt(3),
+        wait=wait_exponential(min=5, max=60),
+        reraise=True,
+    )
+    async def _search_page(self, client: httpx.AsyncClient, url: str, page: int) -> dict[str, Any] | None:
+        response = await client.get(_with_page(url, page), headers=HEADERS, follow_redirects=True)
+        response.raise_for_status()
+        job_list = _job_list(response.text)
+
+        if job_list is None:
+            logger.warning("%s: no jobList on %s page %d (page layout changed?)", self.label, url, page)
+        
+        return job_list
+
+    @retry(
+        retry=retry_if_exception(is_retryable),
+        stop=stop_after_attempt(3),
+        wait=wait_exponential(min=5, max=60),
+        reraise=True
+    )
+    async def _detail(self, client: httpx.AsyncClient, url: str) -> dict[str, Any]:
+        response = await client.get(url, headers=HEADERS, follow_redirects=True)
+        response.raise_for_status()
+
+        ld = _job_posting_ld(response.text)
+
+        if ld is None:
+            logger.warning("%s: no JobPosting JSON-LD on %s (%d chars)", self.label, url, len(response.text))
+
+        return _job_posting_ld(response.text) or {}
+
+    async def _detail_or_empty(
+        self, client: httpx.AsyncClient, url: str, semaphore: asyncio.Semaphore
+    ) -> dict[str, Any]:
+        async with semaphore:
+            try:
+                return await self._detail(client, url)
+            except httpx.HTTPError:
+                logger.warning("%s: detail fetch failed for %s", self.label, url)
+
+                return {}
+
+    async def _list(self, client: httpx.AsyncClient) -> list[dict[str, Any]]:
+        cards: dict[str, dict[str, Any]] = {}
+
+        for url in self.search_urls:
+            for page in range(1, MAX_PAGES + 1):
+                job_list = await self._search_page(client, url, page)
+
+                if not job_list or not job_list["data"]:
+                    break
+
+                for card in job_list["data"]:
+                    # if "Contract" in card.get("employmentType", "") or "Third Party" in card.get("employmentType", ""):
+                    #     continue
+
+                    if self.keywords.search(f"{card['title']} {card.get('summary', '')}"):
+                        cards.setdefault(card["guid"], card)
+                
+                if page >= job_list["meta"].get("pageCount", 0):
+                    break
+
+        return list(cards.values())
+
+    async def fetch(self, client: httpx.AsyncClient) -> list[JobPosting]:
+        cards = await self._list(client)
+        semaphore = asyncio.Semaphore(DETAIL_CONCURRENCY)
+        details = await asyncio.gather(
+            *(self._detail_or_empty(client, card["detailsPageUrl"], semaphore) for card in cards)
+        )
+
+        logger.info("%s: %d matching postings", self.label, len(cards))
+
+        return [self._to_posting(card, detail) for card, detail in zip(cards, details, strict=True)]
+
+    def _to_posting(self, card: dict[str, Any], detail: dict[str, Any]) -> JobPosting:
+        description = clean_description(detail.get("description"))
+        salary = (card.get("salary") or "").replace("$$", "$")
+        location = (card.get("jobLocation") or {}).get("displayName") or "United States"
+        remote = bool(card.get("isRemote"))
+        stack = extract_stack(description or card.get("summary") or "")
+        posted_at = to_utc_iso(card.get("postedDate"))
+
+        return JobPosting(
+            posting_id=f"dice_{card['guid']}",
+            source=self.source,
+            company=card["companyName"],
+            title=card["title"],
+            job_url=card["detailsPageUrl"],
+            apply_url=None,     # robots.txt disallows /apply-redirect
+            location=f"Remote ({location})" if remote else location,
+            remote = remote,
+            workplace_type=", ".join(card.get("workplaceTypes") or []) or None,
+            compensation=None if salary in ("", "Depends on Experience") else salary,
+            stack=stack,
+            description=description,
+            posted_at=posted_at
+        )

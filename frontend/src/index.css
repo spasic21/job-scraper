@@ -1,0 +1,228 @@
+@import 'tailwindcss';
+
+* {
+  scroll-behavior: smooth;
+}
+
+body {
+    background: #0A1420;
+    color: #E8E4D6;
+    font-family: 'General Sans', sans-serif;
+    -webkit-font-smoothing: antialiased;
+}
+
+@theme {
+  --font-generalsans: 'General Sans', sans-serif;
+  --font-display: 'Clash Display', 'General Sans', sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+  --breakpoint-3xl: 120rem;
+  --breakpoint-4xl: 144rem;
+
+  /* The Navigator's Log palette */
+  --color-abyss: #0A1420;   /* deep sea — base */
+  --color-ink: #0E1C2B;     /* raised panels */
+  --color-gold: #F2A93B;    /* Sunny's mane/sail — the one accent */
+  --color-foam: #E8E4D6;    /* weathered sail — body text */
+  --color-teal: #3FA6A0;    /* Grand-Line sea — links/data */
+  --color-rust: #C5533B;    /* Sunny's hull — rare emphasis */
+
+  --color-black: #000000;
+  --color-black-50: #16293B;
+  --color-black-100: #0A1420;
+  --color-black-200: #0E1C2B;
+  --color-black-300: #16293B;
+  --color-black-500: #24405A;
+  --color-black-600: #0A1420;
+
+  --color-white: #FFFFFF;
+  --color-white-50: #d9ecff;
+  --color-white-500: #5C6E7A;
+  --color-white-600: #9AA9B5;
+  --color-white-700: #C6D2DA;
+  --color-white-800: #E8E4D6;
+}
+
+/* ── Layout ───────────────────────────────────────────── */
+
+.page {
+  @apply min-h-screen bg-abyss;
+}
+
+.container {
+  @apply mx-auto max-w-4xl 3xl:max-w-[120rem] 2xl:max-w-[80rem] px-4 py-8;
+}
+
+.posting-grid {
+  @apply grid gap-3 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-4;
+}
+
+.section-divider {
+  @apply mt-6 border-t border-black-300 pt-6;
+}
+
+/* ── Typography ───────────────────────────────────────── */
+
+.label {
+  @apply font-mono text-xs uppercase tracking-wider text-white-500;
+}
+
+.source-label {
+  @apply shrink-0 font-mono text-[14px] uppercase tracking-wider text-white-500;
+}
+
+.page-title {
+  @apply font-display text-2xl text-foam;
+}
+
+.page-subtitle {
+  @apply mt-1 font-mono text-xs uppercase tracking-wider text-white-500;
+}
+
+.card-title {
+  @apply font-display text-base leading-snug text-foam line-clamp-2;
+}
+
+.detail-title {
+  @apply font-display text-2xl leading-tight text-foam;
+}
+
+.body-text {
+  @apply font-generalsans text-sm text-white-700;
+}
+
+.body-text-relaxed {
+  @apply whitespace-pre-wrap font-generalsans text-sm leading-relaxed text-white-700;
+}
+
+.body-text-foam {
+  @apply font-generalsans text-sm leading-relaxed text-foam;
+}
+
+/* ── Panels ───────────────────────────────────────────── */
+
+.panel {
+  @apply rounded-lg border border-black-300 bg-ink p-6;
+}
+
+.filter-bar {
+  @apply mb-6 flex flex-wrap items-center gap-3 rounded-lg border border-black-300 bg-ink p-3;
+}
+
+.card-btn {
+  @apply w-full rounded-lg border border-black-300 bg-ink p-4 text-left transition-colors hover:border-black-500 focus:outline-none cursor-pointer;
+}
+
+/* ── Form Controls ────────────────────────────────────── */
+
+.input {
+  @apply min-w-48 flex-1 rounded border border-black-300 bg-abyss px-3 py-2;
+}
+
+.select {
+  @apply rounded border border-black-300 bg-abyss px-3 py-2 font-mono text-sm text-foam focus:border-teal focus:outline-none cursor-pointer;
+}
+
+.checkbox-label {
+  @apply flex cursor-pointer items-center gap-2 font-mono text-sm text-white-700;
+}
+
+.checkbox {
+  @apply accent-teal cursor-pointer disabled:cursor-not-allowed;
+}
+
+/* ── Tags ─────────────────────────────────────────────── */
+
+.tag-row {
+  @apply flex flex-wrap items-center gap-2 font-mono text-xs;
+}
+
+.tag-location {
+  @apply rounded border border-black-300 px-2 py-1 text-white-700;
+}
+
+.tag-remote {
+  @apply rounded bg-teal/15 px-2 py-1 text-teal;
+}
+
+.tag-compensation {
+  @apply rounded py-1 text-gold font-mono text-xs;
+}
+
+.tag-applied {
+  @apply rounded bg-gold/15 text-gold px-2 py-1 font-mono text-xs;
+}
+
+.tag-stack {
+  @apply rounded bg-black-300 px-2 py-0.5 font-mono text-[11px] text-white-700;
+}
+
+/* ── Filter Chips ─────────────────────────────────────── */
+
+.chip-row {
+  @apply mt-3 flex w-full flex-wrap gap-1.5 border-t border-black-300 pt-3;
+}
+
+.chip-active {
+  @apply rounded px-2 py-1 font-mono text-[12px] cursor-pointer bg-teal/20 text-teal;
+}
+
+.chip-inactive {
+  @apply rounded px-2 py-1 font-mono text-[12px] cursor-pointer bg-black-300 text-white-600 transition-colors hover:text-white-700;
+}
+
+/* ── Buttons ──────────────────────────────────────────── */
+
+.btn-primary {
+  @apply inline-block rounded bg-gold px-5 py-2.5 font-generalsans text-sm text-center font-medium text-abyss transition-opacity hover:opacity-90 cursor-pointer;
+}
+
+.btn-back {
+  @apply m-4 inline-flex items-center gap-2 font-mono text-sm text-white-600 transition-colors hover:text-teal cursor-pointer;
+}
+
+.btn-applied {
+  @apply inline-block rounded border border-teal bg-teal/15 px-4 py-2.5 font-mono text-sm text-teal;
+}
+
+.btn-outline {
+  @apply inline-block rounded border border-black-300 px-4 py-2.5 font-mono text-sm text-white-600 transition-colors hover:border-white-500 hover:text-white-700 cursor-pointer;
+}
+
+.btn-danger {
+  @apply inline-block rounded border border-rust/50 px-4 py-2.5 font-mono text-sm text-rust transition-colors hover:bg-rust/10 cursor-pointer;
+}
+
+/* ── Info Boxes ───────────────────────────────────────── */
+
+.info-box-teal {
+  @apply mt-4 rounded border px-3 py-2 border-teal/40 bg-teal/10;
+}
+
+.info-box-rust {
+  @apply mt-4 rounded border px-3 py-2 border-rust/40 bg-rust/10;
+}
+
+.info-box-gold {
+  @apply mt-4 rounded border px-3 py-2 border-gold/40 bg-gold/10;
+}
+
+/* ── State Messages ───────────────────────────────────── */
+
+.loading-text {
+  @apply py-12 text-center font-mono text-sm text-white-500;
+}
+
+.error-text {
+  @apply rounded border border-rust/40 bg-rust/10 px-4 py-3 font-mono text-sm text-rust;
+}
+
+.empty-text {
+  @apply py-12 text-center font-generalsans text-sm text-white-500;
+}
+
+/* ── Digest ───────────────────────────────────────────── */
+
+.digest-list {
+  @apply mt-1 list-disc pl-5 font-generalsans text-sm leading-relaxed text-white-700;
+}

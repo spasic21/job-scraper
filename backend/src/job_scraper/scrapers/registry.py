@@ -3,6 +3,7 @@ from pathlib import Path
 
 import yaml
 
+from job_scraper.config import settings
 from job_scraper.scrapers.ashby import AshbyScraper
 from job_scraper.scrapers.dice import DiceScraper
 from job_scraper.scrapers.greenhouse import GreenhouseScraper
@@ -30,11 +31,13 @@ def get_scrapers() -> list:
     ]
 
     if peraton := config.get("peraton"):
-        scrapers.append(PeratonScraper(peraton["host"], peraton["api_key"]))
+        if settings.peraton_api_key:
+            scrapers.append(PeratonScraper(peraton["host"], settings.peraton_api_key))
+        else:
+            logger.warning("PERATON_API_KEY is not set, skipping the Peraton scraper")
 
     if dice_urls := config.get("dice"):
         scrapers.append(DiceScraper(dice_urls))
-
 
     for entry in config.get("workable") or []:
         scrapers.append(

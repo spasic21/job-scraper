@@ -135,13 +135,19 @@ cd backend
 uv sync
 ```
 
-Create `backend/.env` (every setting has a default, so this is optional):
+Copy `backend/.env.example` to `backend/.env` and fill it in. Every setting
+has a default, so this is optional:
 
 ```
 OLLAMA_HOST=http://127.0.0.1:11434
 OLLAMA_MODEL=qwen3.5:9b
 RESUME_PATH=resume.docx
+PERATON_API_KEY=
 ```
+
+API keys go in `backend/.env`, never in `companies.yaml` or other tracked
+files. `PERATON_API_KEY` is the public Typesense search key from Peraton's
+careers site. Without it, the Peraton scraper is skipped.
 
 `RESUME_PATH` points to your resume (`.docx` or `.txt`), used for outreach
 emails and cover letters. **Keep it out of git**: it's listed in

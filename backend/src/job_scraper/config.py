@@ -12,6 +12,7 @@ class Settings(BaseSettings):
     candidate_years: int = 6
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "qwen3:14b"
+    peraton_api_key: str | None = None
 
     def resolved_resume_path(self) -> Path:
         return (

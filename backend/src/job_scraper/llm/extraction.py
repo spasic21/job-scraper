@@ -9,7 +9,7 @@ from tenacity import (
     wait_exponential,
 )
 
-from job_scraper.llm.client import complete
+from job_scraper.llm.client import LLMError, LLMUnavailableError, complete
 from job_scraper.models import ExtractedPosting
 
 logger = logging.getLogger(__name__)
@@ -31,13 +31,15 @@ Return the JSON object and nothing else. No markdown fences, no prose.
 """
 
 
+# Retry only when Ollama is unreachable; it may be starting up. Timeouts and bad
+# output aren't retried: a slow or confused model usually stays that way.
 @retry(
-    retry=retry_if_exception_type(ConnectionError),
+    retry=retry_if_exception_type(LLMUnavailableError),
     stop=stop_after_attempt(5),
     wait=wait_exponential(min=2, max=30),
     reraise=True,
 )
-async def extract_one(text: str) -> ExtractedPosting | None:
+async def extract_one(text: str) -> ExtractedPosting:
     return await complete(
         SYSTEM_PROMPT, f"<posting>\n{text}\n</posting>", ExtractedPosting
     )
@@ -48,19 +50,31 @@ async def extract_batch(
     on_result: Callable[[str, ExtractedPosting], None] | None,
     concurrency: int = 2,
 ) -> dict[str, ExtractedPosting]:
+    """Extract each posting, skipping failures. Never raises for LLM errors.
+
+    If Ollama is still unreachable after one posting's retries, the remaining
+    postings are skipped instead of each waiting out its own retries. The
+    caller keeps those postings un-enriched.
+    """
     semaphore = asyncio.Semaphore(concurrency)
+    ollama_down = asyncio.Event()
     out: dict[str, ExtractedPosting] = {}
 
-    async def bounded(posting_id: str, text: str):
+    async def bounded(posting_id: str, text: str) -> None:
         async with semaphore:
-            try:
-                extracted = await extract_one(text)
-            except ConnectionError:
-                logger.exception("Extraction failed for posting %s", posting_id)
+            if ollama_down.is_set():
                 return
 
-        if extracted is None:
-            return
+            try:
+                extracted = await extract_one(text)
+            except LLMUnavailableError as e:
+                if not ollama_down.is_set():
+                    ollama_down.set()
+                    logger.error("%s Skipping the remaining extractions.", e)
+                return
+            except LLMError as e:
+                logger.warning("Extraction failed for posting %s: %s", posting_id, e)
+                return
 
         out[posting_id] = extracted
 
@@ -73,7 +87,7 @@ async def extract_batch(
 
     for r in results:
         if isinstance(r, BaseException):
-            logger.warning("Extraction failed: %s", r)
+            logger.error("Extraction crashed", exc_info=r)
 
     failures = len(texts) - len(out)
 

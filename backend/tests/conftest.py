@@ -36,5 +36,6 @@ def posting():
 @pytest.fixture
 def client(conn):
     app.dependency_overrides[get_db] = lambda: conn
-    yield TestClient(app)
+    # TestClient's default host, "testserver", isn't in allowed_hosts
+    yield TestClient(app, base_url="http://localhost")
     app.dependency_overrides.clear()

@@ -35,7 +35,7 @@ def _description_html(info: dict) -> str:
         html = info.get(key)
 
         if html:
-            parts.append(f"<h3>{heading}</h3>{html}" if heading else "")
+            parts.append(f"<h3>{heading}</h3>{html}" if heading else html)
 
     return "".join(parts)
 

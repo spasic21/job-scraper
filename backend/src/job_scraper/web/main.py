@@ -5,10 +5,26 @@ from contextlib import asynccontextmanager
 from typing import Annotated
 
 import httpx
-from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Query, Response
+from fastapi import (
+    Depends,
+    FastAPI,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+)
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
+
 from job_scraper import storage
 from job_scraper.config import settings
+from job_scraper.llm.client import (
+    LLMError,
+    LLMResponseError,
+    LLMTimeoutError,
+    LLMUnavailableError,
+)
 from job_scraper.llm.digest import generate_digest
 from job_scraper.llm.extraction import extract_batch
 from job_scraper.llm.outreach import generate_cover_letter, generate_outreach
@@ -23,6 +39,8 @@ from job_scraper.models import (
 )
 from job_scraper.scrapers.registry import get_scrapers
 from job_scraper.web.deps import get_db
+from job_scraper.web.jobs import ExclusiveJob, JobAlreadyRunningError
+from job_scraper.web.security import BlockCrossSiteWritesMiddleware
 
 logging.basicConfig(
     level=logging.INFO,
@@ -41,6 +59,8 @@ async def lifespan(app: FastAPI):
     conn.close()
     logger.info("Database Initialized")
     yield
+    # Stop a scrape still running at shutdown so its connections close cleanly
+    await scrape_job.cancel()
 
 
 async def enrich(
@@ -168,15 +188,35 @@ async def run_scrape() -> dict:
         conn.close()
 
 
+scrape_job = ExclusiveJob("scrape", run_scrape)
+
 app = FastAPI(title="Job Scraper", lifespan=lifespan)
 
-# Use this only for local dev only
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+# Middleware added last runs first: host check, then cross-site check, then CORS.
+if settings.cors_origins:
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=settings.cors_origins,
+        allow_methods=["GET", "POST", "PUT", "DELETE"],
+        allow_headers=["Content-Type"],
+    )
+
+app.add_middleware(BlockCrossSiteWritesMiddleware)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
+
+LLM_ERROR_STATUS: dict[type[LLMError], int] = {
+    LLMUnavailableError: 503,  # Ollama isn't running or can't be reached
+    LLMTimeoutError: 504,  # Ollama is up but too slow
+    LLMResponseError: 502,  # Ollama answered with an error or unusable output
+}
+
+
+@app.exception_handler(LLMError)
+async def llm_error_handler(request: Request, exc: LLMError) -> JSONResponse:
+    status = LLM_ERROR_STATUS.get(type(exc), 502)
+    logger.warning("%s %s failed: %s", request.method, request.url.path, exc)
+
+    return JSONResponse(status_code=status, content={"detail": str(exc)})
 
 
 @app.get("/slow")
@@ -229,22 +269,32 @@ async def generate_outreach_email(
     if not posting.description:
         raise HTTPException(400, "Posting has no description")
 
-    email = await generate_outreach(posting.description)
-
-    if email is None:
-        raise HTTPException(502, "Failed to generate outreach email")
-
-    return email
+    return await generate_outreach(posting.description)
 
 
-@app.post("/scrape")
-async def trigger_scrape(background: BackgroundTasks, wait: bool = False) -> dict:
-    if wait:
-        return await run_scrape()
+@app.post(
+    "/scrape",
+    status_code=202,
+    responses={
+        200: {"description": "Scrape finished (wait=true); body is the summary"},
+        409: {"description": "A scrape is already running"},
+    },
+)
+async def trigger_scrape(response: Response, wait: bool = False) -> dict:
+    try:
+        task = scrape_job.start()
+    except JobAlreadyRunningError as e:
+        raise HTTPException(status_code=409, detail=str(e)) from None
 
-    background.add_task(run_scrape)
+    if not wait:
+        return {"status": "Scrape started in background."}
 
-    return {"status": "Scrape started in background."}
+    # shield: if the client disconnects, this request is cancelled but the
+    # scrape keeps running and still releases the lock when it finishes
+    result = await asyncio.shield(task)
+    response.status_code = 200
+
+    return result
 
 
 @app.post("/postings/{source}/{posting_id}/digest")
@@ -260,10 +310,6 @@ async def create_digest(
         raise HTTPException(status_code=422, detail="Posting has no description")
 
     digest = await generate_digest(posting.description)
-
-    if digest is None:
-        raise HTTPException(status_code=502, detail="Failed to generate digest")
-
     storage.save_digest(conn, source, posting_id, digest, settings.ollama_model)
 
     if posting.compensation is None and digest.compensation:
@@ -288,12 +334,7 @@ async def create_cover_letter(
         raise HTTPException(status_code=404, detail="Posting or description not found")
 
     digest = storage.get_digest(conn, source, posting_id)
-    letter = await generate_cover_letter(posting.description, digest)
-
-    if letter is None:
-        raise HTTPException(status_code=502, detail="Cover letter generation failed")
-
-    return letter
+    return await generate_cover_letter(posting.description, digest)
 
 
 @app.put("/postings/{source}/{posting_id}/applied")

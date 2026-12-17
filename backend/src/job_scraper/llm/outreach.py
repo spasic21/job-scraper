@@ -106,7 +106,7 @@ def _build_input(description: str, digest: JobDigest | None) -> str:
 
 async def generate_outreach(
     description: str, digest: JobDigest | None = None
-) -> OutreachEmail | None:
+) -> OutreachEmail:
     return await complete(
         EMAIL_PROMPT, _build_input(description, digest), OutreachEmail, temperature=0.5
     )
@@ -114,7 +114,7 @@ async def generate_outreach(
 
 async def generate_cover_letter(
     description: str, digest: JobDigest | None = None
-) -> CoverLetter | None:
+) -> CoverLetter:
     return await complete(
         COVER_LETTER_PROMPT,
         _build_input(description, digest),

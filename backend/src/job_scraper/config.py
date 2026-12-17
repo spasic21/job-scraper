@@ -13,6 +13,11 @@ class Settings(BaseSettings):
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "qwen3:14b"
     peraton_api_key: str | None = None
+    # Host headers the API answers to. Blocks DNS rebinding.
+    allowed_hosts: list[str] = ["localhost", "127.0.0.1"]
+    # Origins allowed to read API responses cross-origin. Empty because the
+    # frontend goes through Vite's same-origin /api proxy.
+    cors_origins: list[str] = []
 
     def resolved_resume_path(self) -> Path:
         return (

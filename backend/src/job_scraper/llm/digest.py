@@ -26,7 +26,7 @@ Company values, culture descriptions, "who you are" personality lists, benefits 
 Keep every list item short: a phrase, not a sentence."""
 
 
-async def generate_digest(description: str) -> JobDigest | None:
+async def generate_digest(description: str) -> JobDigest:
     text = description[:MAX_CHARS]
 
     return await complete(SYSTEM_PROMPT, f"<posting>\n{text}\n</posting>", JobDigest)

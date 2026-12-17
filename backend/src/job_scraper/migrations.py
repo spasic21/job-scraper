@@ -1,6 +1,7 @@
 import logging
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 
 # Hackernews story schema
 HACKERNEWS_SCHEMA = """
@@ -110,7 +111,36 @@ MIGRATIONS: list[Migration] = [
 ]
 
 
-def get_version(conn: sqlite3.Connection) -> int:
+@contextmanager
+def _transaction(conn: sqlite3.Connection) -> Generator[None]:
+    """Run a block in one explicit transaction, DDL included.
+
+    Python's sqlite3 only opens implicit transactions before INSERT/UPDATE/DELETE,
+    so `with conn:` leaves CREATE and ALTER in autocommit mode. If a migration
+    failed halfway, its earlier statements stayed committed. Turning off implicit
+    transactions and issuing BEGIN ourselves makes the whole block atomic.
+    IMMEDIATE takes the write lock up front, so two processes starting together
+    (e.g. the dev reloader) can't both apply the same migration.
+    """
+    conn.commit()  # flush any implicit transaction before switching modes
+    previous = conn.isolation_level
+    conn.isolation_level = None
+
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+
+        try:
+            yield
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+
+        conn.execute("COMMIT")
+    finally:
+        conn.isolation_level = previous
+
+
+def _read_version(conn: sqlite3.Connection) -> int:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS schema_version (
             version INTEGER NOT NULL,
@@ -119,27 +149,37 @@ def get_version(conn: sqlite3.Connection) -> int:
     row = conn.execute("SELECT version FROM schema_version").fetchone()
 
     if row is None:
-        conn.execute("""
-            INSERT INTO schema_version (version)
-            SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM schema_version)
-        """)
-        conn.commit()
+        conn.execute("INSERT INTO schema_version (version) VALUES (0)")
 
         return 0
 
     return row[0]
 
 
+def get_version(conn: sqlite3.Connection) -> int:
+    with _transaction(conn):
+        return _read_version(conn)
+
+
 def migrate(conn: sqlite3.Connection) -> None:
-    current = get_version(conn)
-    pending = MIGRATIONS[current:]
+    latest = len(MIGRATIONS)
 
-    if not pending:
-        return
+    while True:
+        # One transaction per migration. The version is re-read inside it, so a
+        # migration another process applied in the meantime is not run twice.
+        with _transaction(conn):
+            current = _read_version(conn)
 
-    for i, migration in enumerate(pending, start=current):
-        with conn:
-            migration(conn)
-            conn.execute("UPDATE schema_version SET version = ?", (i + 1,))
+            if current > latest:
+                raise RuntimeError(
+                    f"Database schema is version {current}, but this code only knows "
+                    f"{latest} migrations. Is the code older than the database?"
+                )
 
-        logger.info("Applied migration %d", i + 1)
+            if current == latest:
+                return
+
+            MIGRATIONS[current](conn)
+            conn.execute("UPDATE schema_version SET version = ?", (current + 1,))
+
+        logger.info("Applied migration %d", current + 1)

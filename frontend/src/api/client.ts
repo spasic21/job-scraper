@@ -14,7 +14,7 @@ export async function apiFetch<T> (
                 detail = typeof body.detail === "string" ? body.detail : JSON.stringify(body.detail);
             }
         } catch {
-
+            // The error body isn't JSON; fall back to the status text.
         }
 
         throw new Error(`${res.status}: ${detail}`);

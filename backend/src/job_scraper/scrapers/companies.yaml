@@ -131,10 +131,6 @@ workable:
       departments: [Engineering] 
   - id: pU5AJqs7fJqdvfUwjacT87
     company: upsmith
-  - id: sJUKvzuwkZUks5P23HYp2P
-    company: tiger-analytics
-    filters:
-      departments: [Data Science]
   - id: v4agMYDEtHqTgXC7d6vQLn
     company: neurohire-ai
   - id: oTNE98VNbukSTLcu51xTnx

@@ -2,13 +2,13 @@ import logging
 from typing import Any
 
 import httpx
-from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from job_scraper.models import JobPosting
+from job_scraper.scrapers.base import BaseScraper, get_json
 from job_scraper.scrapers.utility import (
+    add_posting,
     clean_description,
     extract_stack,
-    is_retryable,
     to_utc_iso,
 )
 
@@ -16,6 +16,9 @@ logger = logging.getLogger(__name__)
 
 API = "https://jobs.workable.com/api/v1/companies"
 HEADERS = {"Accept": "application/json", "User-Agent": "Mozilla/5.0"}
+# Pages hold 20 jobs. The cap only guards against a token that never runs out;
+# the biggest board configured (bask-health) has ~600 jobs.
+MAX_PAGES = 100
 DEFAULT_FILTERS: dict[str, Any] = {
     "workplace": ["remote"],
     "countries": ["United States"],
@@ -35,12 +38,12 @@ def _description_html(info: dict) -> str:
         html = info.get(key)
 
         if html:
-            parts.append(f"<h3>{heading}</h3>{html}" if heading else "")
+            parts.append(f"<h3>{heading}</h3>{html}" if heading else html)
 
     return "".join(parts)
 
 
-class WorkableScraper:
+class WorkableScraper(BaseScraper):
     source = "workable"
 
     def __init__(self, id: str, company: str, filters: dict[str, Any] | None = None):
@@ -48,22 +51,43 @@ class WorkableScraper:
         self.company = company
         self.filters = {**DEFAULT_FILTERS, **(filters or {})}
 
-    @property
-    def label(self) -> str:
-        return f"{self.source}/{self.company}"
+    async def _list_jobs(self, client: httpx.AsyncClient) -> list[dict]:
+        """Every job on the board, following nextPageToken across pages."""
 
-    @retry(
-        retry=retry_if_exception(is_retryable),
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(min=1, max=10),
-        reraise=True,
-    )
-    async def _get_company(self, client: httpx.AsyncClient) -> dict:
-        response = await client.get(f"{API}/{self.id}", headers=HEADERS, timeout=20)
+        jobs: list[dict] = []
+        seen: set[str] = set()
+        total = 0
+        token = None
 
-        response.raise_for_status()
+        for _ in range(MAX_PAGES):
+            data = await get_json(
+                client,
+                f"{API}/{self.id}",
+                # The token goes back as ?pageToken= (checked against the live
+                # API). Unknown parameters are ignored and return page 1 again.
+                params={"pageToken": token} if token else None,
+                headers=HEADERS,
+                timeout=20,
+            )
+            total = data.get("totalSize") or total
+            new = [j for j in data.get("jobs") or [] if j["id"] not in seen]
+            seen.update(j["id"] for j in new)
+            jobs.extend(new)
+            token = data.get("nextPageToken")
 
-        return response.json()
+            if not token:
+                break
+            if not new:
+                # Same jobs as before: the token isn't being honoured.
+                logger.warning("%s: page repeated earlier jobs; stopping", self.label)
+                break
+        else:
+            logger.warning("%s: stopped after %d pages", self.label, MAX_PAGES)
+
+        if len(jobs) < total:
+            logger.warning("%s: got %d of %d jobs", self.label, len(jobs), total)
+
+        return jobs
 
     def _keep(self, job: dict) -> bool:
         if job.get("state") != "published":
@@ -81,19 +105,11 @@ class WorkableScraper:
 
         departments = self.filters.get("departments")
 
-        return not departments or job.get("departments") in departments
+        # The API field is singular ("department": "R&D"); the filter is a list.
+        return not departments or job.get("department") in departments
 
     async def fetch(self, client: httpx.AsyncClient) -> list[JobPosting]:
-        data = await self._get_company(client)
-        jobs = data.get("jobs") or []
-
-        if len(jobs) < (data.get("totalSize") or 0):
-            logger.warning(
-                "workable_jobs/%s: got %d of %d jobs; endpoint may be paginated",
-                self.company,
-                len(jobs),
-                data.get("totalSize"),
-            )
+        jobs = await self._list_jobs(client)
 
         # The same role is listed once per city: group copies by title + description
         groups: dict[tuple[str, str], list[dict]] = {}
@@ -130,26 +146,27 @@ class WorkableScraper:
                     else ", ".join(cities)
                 )
 
-            postings.append(
-                JobPosting(
-                    posting_id=f"{self.company}_{job['id']}",
-                    source=self.source,
-                    company=self.company,
-                    title=job["title"],
-                    job_url=job["url"],
-                    apply_url=job["url"],
-                    location=location or None,
-                    description=description,
-                    stack=stack,
-                    remote=workplace == "remote",
-                    workplace_type=workplace,
-                    posted_at=to_utc_iso(job.get("published")),
-                )
+            add_posting(
+                postings,
+                self.label,
+                posting_id=f"{self.company}_{job['id']}",
+                source=self.source,
+                company=self.company,
+                title=job["title"],
+                job_url=job["url"],
+                apply_url=job["url"],
+                location=location or None,
+                description=description,
+                stack=stack,
+                remote=workplace == "remote",
+                workplace_type=workplace,
+                # Jobs have "created" and "updated"; no "published" date.
+                posted_at=to_utc_iso(job.get("created")),
             )
 
         logger.info(
-            "workable_jobs/%s: %d postings (%d listings)",
-            self.company,
+            "%s: %d postings (%d listings)",
+            self.label,
             len(postings),
             len(jobs),
         )

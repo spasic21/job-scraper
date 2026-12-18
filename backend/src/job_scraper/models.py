@@ -1,4 +1,39 @@
-from pydantic import BaseModel, Field
+from typing import Annotated, Any
+from urllib.parse import urlsplit
+
+from pydantic import AfterValidator, BaseModel, BeforeValidator, Field
+
+
+def is_http_url(value: str) -> bool:
+    """True for absolute http(s) URLs. Scraped links are rendered as <a href>,
+    so anything else (javascript:, data:, relative paths) must not get through."""
+
+    try:
+        parts = urlsplit(value.strip())
+    except ValueError:
+        return False
+
+    return parts.scheme.lower() in ("http", "https") and bool(parts.hostname)
+
+
+def _require_http_url(value: str) -> str:
+    if not is_http_url(value):
+        raise ValueError("must be an absolute http(s) URL")
+
+    return value.strip()
+
+
+def _http_url_or_none(value: Any) -> Any:
+    if isinstance(value, str):
+        return value.strip() if is_http_url(value) else None
+
+    return value
+
+
+# job_url is required, so a bad one fails validation; apply_url is optional and
+# a bad one is dropped (the UI falls back to job_url).
+HttpUrlStr = Annotated[str, AfterValidator(_require_http_url)]
+OptionalHttpUrlStr = Annotated[str | None, BeforeValidator(_http_url_or_none)]
 
 
 # List view model to represent the data used when displaying job postings in a list view
@@ -7,7 +42,7 @@ class JobPostingCard(BaseModel):
     source: str
     company: str
     title: str
-    job_url: str
+    job_url: HttpUrlStr
     location: str | None = None
     compensation: str | None = None
     remote: bool | None = None
@@ -22,7 +57,7 @@ class JobPostingCard(BaseModel):
 class JobPosting(JobPostingCard):
     description: str | None = None
     workplace_type: str | None = None
-    apply_url: str | None = None
+    apply_url: OptionalHttpUrlStr = None
 
 
 # Model to represent the extracted posting data extracted with an llm
@@ -86,3 +121,25 @@ class CoverLetter(BaseModel):
     unmatched_requirements: list[str] = Field(
         description="Job requirements the resume does not support. Empty list if all are covered."
     )
+
+
+class ScrapeStarted(BaseModel):
+    status: str
+
+
+class ScrapeSummary(BaseModel):
+    # Postings found per scraper label; -1 means that scraper failed.
+    scraped: dict[str, int]
+    new_postings: int
+    started: str
+    closed: int
+
+
+class AppliedUpdate(BaseModel):
+    applied: bool
+
+
+class AppliedState(BaseModel):
+    source: str
+    posting_id: str
+    applied: bool

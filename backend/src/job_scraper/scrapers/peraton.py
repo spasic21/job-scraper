@@ -3,10 +3,10 @@ import re
 from typing import Any
 
 import httpx
-from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from job_scraper.models import JobPosting
-from job_scraper.scrapers.utility import clean_description, extract_stack, is_retryable
+from job_scraper.scrapers.base import BaseScraper, request_with_retry
+from job_scraper.scrapers.utility import clean_description, extract_stack
 
 logger = logging.getLogger(__name__)
 
@@ -16,7 +16,7 @@ JOB_URL = "https://careers.peraton.com/jobs/{slug}"
 SALARY = re.compile(r"\$[\d,]+\s*-\s*\$[\d,]+")
 
 
-class PeratonScraper:
+class PeratonScraper(BaseScraper):
     source = "peraton"
     company = "peraton"
 
@@ -24,16 +24,6 @@ class PeratonScraper:
         self.url = f"https://{host}/multi_search"
         self.headers = {"X-TYPESENSE-API-KEY": api_key}
 
-    @property
-    def label(self) -> str:
-        return f"{self.source}/{self.company}"
-
-    @retry(
-        retry=retry_if_exception(is_retryable),
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(min=2, max=20),
-        reraise=True,
-    )
     async def _search(self, client: httpx.AsyncClient, page: int) -> dict[str, Any]:
         categories = ",".join(f"`{c}`" for c in CATEGORIES)
         body = {
@@ -49,10 +39,15 @@ class PeratonScraper:
             ]
         }
 
-        response = await client.post(self.url, json=body, headers=self.headers)
-
-        response.raise_for_status()
-
+        response = await request_with_retry(
+            client,
+            "POST",
+            self.url,
+            json=body,
+            headers=self.headers,
+            min_wait=2,
+            max_wait=20,
+        )
         result = response.json()["results"][0]
 
         # multi_search returns 200 even when an inner search fails
@@ -64,7 +59,7 @@ class PeratonScraper:
     async def fetch(self, client: httpx.AsyncClient) -> list[JobPosting]:
         docs: list[dict[str, Any]] = []
         page = 1
-        
+
         while True:
             result = await self._search(client, page)
             docs.extend(hit["document"] for hit in result["hits"])
@@ -72,7 +67,7 @@ class PeratonScraper:
             if page * PER_PAGE >= result["found"]:
                 break
 
-            page += 1    
+            page += 1
 
         logger.info("peraton: %d postings", len(docs))
 

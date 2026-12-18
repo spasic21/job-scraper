@@ -1,5 +1,5 @@
 import { apiFetch } from "./client";
-import type { JobPostingCard, JobDigest, JobPostingDetail, OutreachEmail, CoverLetter } from "../types";
+import type { JobPostingCard, JobDigest, JobPostingDetail, OutreachEmail, CoverLetter, ScrapeStarted, AppliedState } from "../types";
 
 export function getPostings(
     params: URLSearchParams,
@@ -15,8 +15,8 @@ export function getPosting(
     return apiFetch<JobPostingDetail>(`/postings/${source}/${postingId}`)
 }
 
-export function triggerScrape(): Promise<{status: string}> {
-    return apiFetch<{status: string }>("/scrape", {method: "POST"});
+export function triggerScrape(): Promise<ScrapeStarted> {
+    return apiFetch<ScrapeStarted>("/scrape", {method: "POST"});
 }
 
 export function generateDigest(source: string, postingId: string): Promise<JobDigest> {
@@ -37,10 +37,14 @@ export function generateCoverLetter(source: string, postingId: string): Promise<
     );
 }
 
-export function setApplied(source: string, postingId: string, applied: boolean): Promise<{applied: boolean}> {
-    return apiFetch<{applied: boolean}> (
-        `/postings/${source}/${postingId}/applied?applied=${applied}`,
-        {method: "PUT"}
+export function setApplied(source: string, postingId: string, applied: boolean): Promise<AppliedState> {
+    return apiFetch<AppliedState>(
+        `/postings/${source}/${postingId}/applied`,
+        {
+            method: "PUT",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({applied}),
+        }
     );
 }
 

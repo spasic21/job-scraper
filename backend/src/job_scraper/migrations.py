@@ -1,19 +1,7 @@
 import logging
 import sqlite3
-from collections.abc import Callable
-
-# Hackernews story schema
-HACKERNEWS_SCHEMA = """
-CREATE TABLE IF NOT EXISTS stories (
-    story_id    INTEGER PRIMARY KEY,
-    title       TEXT NOT NULL,
-    url         TEXT NOT NULL,
-    points      INTEGER,
-    comments    INTEGER,
-    first_seen  TEXT NOT NULL,
-    last_seen   TEXT NOT NULL    
-)
-"""
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 
 # Job post schema
 POSTINGS_SCHEMA = """
@@ -101,16 +89,84 @@ def _005_posted_at(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE postings ADD COLUMN posted_at TEXT")
 
 
+def _006_drop_stories(conn: sqlite3.Connection) -> None:
+    # Leftover table from an earlier project; nothing reads or writes it. Only
+    # dropped when empty, so a database that somehow has rows there keeps them.
+    exists = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'stories'"
+    ).fetchone()
+
+    if exists and conn.execute("SELECT COUNT(*) FROM stories").fetchone()[0] == 0:
+        conn.execute("DROP TABLE stories")
+
+
+def _007_description_fetched_at(conn: sqlite3.Connection) -> None:
+    # When the stored description was last fetched, so stale ones can be
+    # refreshed (#20). Existing descriptions get first_seen: the oldest they can
+    # be. The per-run refresh cap spreads the resulting backlog over many runs.
+    conn.execute("ALTER TABLE postings ADD COLUMN description_fetched_at TEXT")
+    conn.execute("""
+        UPDATE postings SET description_fetched_at = first_seen
+        WHERE description IS NOT NULL AND description != ''
+    """)
+
+
+def _008_posting_indexes(conn: sqlite3.Connection) -> None:
+    # Every scrape filters on these: close_unseen/close_stale on last_seen and
+    # closed_at, the new-postings count on first_seen.
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_postings_last_seen ON postings(last_seen)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_postings_closed_at ON postings(closed_at)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_postings_first_seen ON postings(first_seen)"
+    )
+
+
 MIGRATIONS: list[Migration] = [
     _001_initial,
     _002_applications,
     _003_digests,
     _004_posting_visibility,
     _005_posted_at,
+    _006_drop_stories,
+    _007_description_fetched_at,
+    _008_posting_indexes,
 ]
 
 
-def get_version(conn: sqlite3.Connection) -> int:
+@contextmanager
+def _transaction(conn: sqlite3.Connection) -> Generator[None]:
+    """Run a block in one explicit transaction, DDL included.
+
+    Python's sqlite3 only opens implicit transactions before INSERT/UPDATE/DELETE,
+    so `with conn:` leaves CREATE and ALTER in autocommit mode. If a migration
+    failed halfway, its earlier statements stayed committed. Turning off implicit
+    transactions and issuing BEGIN ourselves makes the whole block atomic.
+    IMMEDIATE takes the write lock up front, so two processes starting together
+    (e.g. the dev reloader) can't both apply the same migration.
+    """
+    conn.commit()  # flush any implicit transaction before switching modes
+    previous = conn.isolation_level
+    conn.isolation_level = None
+
+    try:
+        conn.execute("BEGIN IMMEDIATE")
+
+        try:
+            yield
+        except BaseException:
+            conn.execute("ROLLBACK")
+            raise
+
+        conn.execute("COMMIT")
+    finally:
+        conn.isolation_level = previous
+
+
+def _read_version(conn: sqlite3.Connection) -> int:
     conn.execute("""
         CREATE TABLE IF NOT EXISTS schema_version (
             version INTEGER NOT NULL,
@@ -119,27 +175,37 @@ def get_version(conn: sqlite3.Connection) -> int:
     row = conn.execute("SELECT version FROM schema_version").fetchone()
 
     if row is None:
-        conn.execute("""
-            INSERT INTO schema_version (version)
-            SELECT 0 WHERE NOT EXISTS (SELECT 1 FROM schema_version)
-        """)
-        conn.commit()
+        conn.execute("INSERT INTO schema_version (version) VALUES (0)")
 
         return 0
 
     return row[0]
 
 
+def get_version(conn: sqlite3.Connection) -> int:
+    with _transaction(conn):
+        return _read_version(conn)
+
+
 def migrate(conn: sqlite3.Connection) -> None:
-    current = get_version(conn)
-    pending = MIGRATIONS[current:]
+    latest = len(MIGRATIONS)
 
-    if not pending:
-        return
+    while True:
+        # One transaction per migration. The version is re-read inside it, so a
+        # migration another process applied in the meantime is not run twice.
+        with _transaction(conn):
+            current = _read_version(conn)
 
-    for i, migration in enumerate(pending, start=current):
-        with conn:
-            migration(conn)
-            conn.execute("UPDATE schema_version SET version = ?", (i + 1,))
+            if current > latest:
+                raise RuntimeError(
+                    f"Database schema is version {current}, but this code only knows "
+                    f"{latest} migrations. Is the code older than the database?"
+                )
 
-        logger.info("Applied migration %d", i + 1)
+            if current == latest:
+                return
+
+            MIGRATIONS[current](conn)
+            conn.execute("UPDATE schema_version SET version = ?", (current + 1,))
+
+        logger.info("Applied migration %d", current + 1)

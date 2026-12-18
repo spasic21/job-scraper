@@ -1,5 +1,7 @@
 import json
+import logging
 import sqlite3
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -7,36 +9,52 @@ from pydantic import BaseModel
 
 from job_scraper.models import ExtractedPosting, JobDigest, JobPosting, JobPostingCard
 
-DB_PATH = Path(__file__).resolve().parents[2] / "stories.db"
+logger = logging.getLogger(__name__)
 
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+DB_PATH = BACKEND_DIR / "jobs.db"
+# The database's name before it was renamed; adopt_legacy_db() moves it.
+LEGACY_DB_PATH = BACKEND_DIR / "stories.db"
 
-SELECT_NEW_POSTINGS = """
-SELECT posting_id, source, company, title, description, compensation,
-    job_url, apply_url, location, stack, remote, workplace_type
-FROM postings
-WHERE first_seen > ?
-ORDER BY company, title
-"""
 
 POSTINGS_UPSERT = """
 INSERT INTO postings (
     posting_id, source, company, title, job_url, apply_url,
     description, compensation, location, stack, remote, workplace_type,
-    posted_at, first_seen, last_seen
+    posted_at, description_fetched_at, first_seen, last_seen
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(source, posting_id) DO UPDATE SET
     company         = excluded.company,
     title           = excluded.title,
     job_url         = excluded.job_url,
     apply_url       = excluded.apply_url,
-    description     = excluded.description,
+    -- A failed detail fetch arrives as NULL; keep the stored description.
+    description     = COALESCE(excluded.description, postings.description),
+    description_fetched_at = COALESCE(
+        excluded.description_fetched_at, postings.description_fetched_at
+    ),
     compensation    = COALESCE(excluded.compensation, postings.compensation),
     location        = excluded.location,
     stack           = excluded.stack,
     remote          = excluded.remote,
     workplace_type  = excluded.workplace_type,
     posted_at       = COALESCE(excluded.posted_at, postings.posted_at),
+    last_seen       = excluded.last_seen,
+    closed_at       = NULL
+"""
+
+# For postings built from a listing alone. A new one is inserted as is; a stored
+# one keeps its details and is only marked seen (and reopened).
+POSTINGS_SEEN_UPSERT = """
+INSERT INTO postings (
+    posting_id, source, company, title, job_url, apply_url,
+    description, compensation, location, stack, remote, workplace_type,
+    posted_at, description_fetched_at, first_seen, last_seen
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(source, posting_id) DO UPDATE SET
+    title           = excluded.title,
     last_seen       = excluded.last_seen,
     closed_at       = NULL
 """
@@ -69,6 +87,16 @@ ON CONFLICT(source, posting_id) DO UPDATE SET
 """
 
 
+LIKE = "LIKE ? ESCAPE '\\'"
+
+
+def _contains(term: str) -> str:
+    """A LIKE pattern matching `term` anywhere, with its own % and _ literal."""
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    return f"%{escaped}%"
+
+
 def _parse_row[T: BaseModel](model: type[T], row: sqlite3.Row) -> T:
     data = dict(row)
     data["stack"] = json.loads(data.get("stack") or "[]")
@@ -84,7 +112,12 @@ def search_postings(
     remote_only: bool = False,
     source: str | None = None,
     since: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[JobPostingCard]:
+    """Search open (or applied) postings. Terms are substrings, matched
+    case-insensitively (SQLite's LIKE ignores ASCII case) and literally: `%` and
+    `_` in a term are not wildcards. Without `limit`, returns every match."""
     clauses: list[str] = []
     clauses.append(
         "((p.closed_at IS NULL AND p.dismissed_at IS NULL) OR COALESCE(a.applied, 0) = 1)"
@@ -93,19 +126,19 @@ def search_postings(
     params: list = []
 
     if title_include:
-        ors = " OR ".join("LOWER(p.title) LIKE ?" for _ in title_include)
+        ors = " OR ".join(f"p.title {LIKE}" for _ in title_include)
         clauses.append(f"({ors})")
-        params.extend(f"%{t.lower()}%" for t in title_include)
+        params.extend(_contains(t) for t in title_include)
 
     if title_exclude:
         for term in title_exclude:
-            clauses.append("LOWER(p.title) NOT LIKE ?")
-            params.append(f"%{term.lower()}%")
+            clauses.append(f"p.title NOT {LIKE}")
+            params.append(_contains(term))
 
     if description_include:
-        ors = " OR ".join("LOWER(p.description) LIKE ?" for _ in description_include)
+        ors = " OR ".join(f"p.description {LIKE}" for _ in description_include)
         clauses.append(f"({ors})")
-        params.extend(f"%{d.lower()}%" for d in description_include)
+        params.extend(_contains(d) for d in description_include)
 
     if remote_only:
         clauses.append("p.remote = 1")
@@ -118,7 +151,7 @@ def search_postings(
         clauses.append("p.first_seen > ?")
         params.append(since)
 
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    where = f"WHERE {' AND '.join(clauses)}"
 
     sql = f"""
         SELECT p.posting_id, p.source, p.company, p.title, p.job_url, 
@@ -128,8 +161,13 @@ def search_postings(
         LEFT JOIN applications a
             ON a.source = p.source AND a.posting_id = p.posting_id
         {where}
-        ORDER BY p.company, p.title
+        ORDER BY p.company, p.title, p.source, p.posting_id
     """
+
+    # The order ends on the primary key, so pages never overlap or skip rows.
+    if limit is not None or offset:
+        sql += " LIMIT ? OFFSET ?"
+        params.extend([-1 if limit is None else limit, offset])
 
     cursor = conn.execute(sql, params)
 
@@ -158,6 +196,87 @@ def now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _holds_no_data(path: Path) -> bool:
+    """True if `path` is a SQLite file (possibly 0 bytes) whose tables, if any,
+    are all empty apart from schema_version. False if it has rows, can't be read,
+    or another program has it open (its -wal/-shm files exist)."""
+
+    if any(Path(f"{path}{suffix}").exists() for suffix in ("-wal", "-shm")):
+        return False
+
+    try:
+        conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return False
+
+    try:
+        tables = [
+            r[0]
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            if r[0] != "schema_version"
+        ]
+
+        return not any(
+            conn.execute(f'SELECT 1 FROM "{t}" LIMIT 1').fetchone() for t in tables
+        )
+    except sqlite3.Error:
+        return False
+    finally:
+        conn.close()
+
+
+def adopt_legacy_db(path: Path = DB_PATH, legacy: Path = LEGACY_DB_PATH) -> None:
+    """Rename the database from its old name on first start. Call before opening
+    any connection to `path`.
+
+    If `path` already exists but holds no data (e.g. something opened it before
+    the first start, which creates an empty file), it is replaced. A `path` with
+    any rows, or one that can't be read, is kept and the old file ignored.
+
+    Raises RuntimeError, leaving the old file untouched, if another program has
+    it open.
+    """
+
+    if not legacy.exists():
+        return
+
+    if path.exists():
+        if not _holds_no_data(path):
+            logger.warning("Using %s; ignoring the old %s", path.name, legacy)
+            return
+
+        logger.warning("Replacing the empty %s with the old %s", path.name, legacy.name)
+        path.unlink()
+
+    # Fold the write-ahead log into the main file. SQLite deletes the -wal and
+    # -shm files when the last connection closes, leaving one file to move.
+    conn = sqlite3.connect(legacy)
+
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        conn.close()
+
+    sidecars = [p for p in (Path(f"{legacy}-wal"), Path(f"{legacy}-shm")) if p.exists()]
+
+    if sidecars:
+        raise RuntimeError(
+            f"Can't rename {legacy.name} to {path.name}: another program has it "
+            f"open ({', '.join(p.name for p in sidecars)} still exist). Close it "
+            "and restart."
+        )
+
+    try:
+        legacy.rename(path)
+    except OSError as e:
+        raise RuntimeError(
+            f"Can't rename {legacy.name} to {path.name}: {e}. Close any program "
+            "using it and restart."
+        ) from e
+
+    logger.info("Renamed %s to %s", legacy.name, path.name)
+
+
 def get_connection(path: str | Path = DB_PATH) -> sqlite3.Connection:
     conn = sqlite3.connect(path, check_same_thread=False)
     conn.row_factory = sqlite3.Row
@@ -167,11 +286,19 @@ def get_connection(path: str | Path = DB_PATH) -> sqlite3.Connection:
     return conn
 
 
-def save_postings(conn: sqlite3.Connection, postings: list[JobPosting]) -> None:
+def save_postings(
+    conn: sqlite3.Connection,
+    postings: list[JobPosting],
+    listing_only: Collection[str] = frozenset(),
+) -> None:
+    """Upsert `postings`. Those whose posting_id is in `listing_only` were built
+    without their detail page, so a stored row keeps everything but its title
+    and is only marked seen."""
+
     timestamp = now()
 
-    rows = [
-        (
+    def row(posting: JobPosting) -> tuple:
+        return (
             posting.posting_id,
             posting.source,
             posting.company,
@@ -185,20 +312,23 @@ def save_postings(conn: sqlite3.Connection, postings: list[JobPosting]) -> None:
             posting.remote,
             posting.workplace_type,
             posting.posted_at,
+            timestamp if posting.description else None,
             timestamp,
             timestamp,
         )
-        for posting in postings
-    ]
+
+    full = [row(p) for p in postings if p.posting_id not in listing_only]
+    seen = [row(p) for p in postings if p.posting_id in listing_only]
 
     with conn:
-        conn.executemany(POSTINGS_UPSERT, rows)
+        conn.executemany(POSTINGS_UPSERT, full)
+        conn.executemany(POSTINGS_SEEN_UPSERT, seen)
 
 
-def new_posting_since(conn: sqlite3.Connection, timestamp: str) -> list[JobPosting]:
-    cursor = conn.execute(SELECT_NEW_POSTINGS, (timestamp,))
-
-    return [_parse_row(JobPosting, row) for row in cursor.fetchall()]
+def count_new_since(conn: sqlite3.Connection, timestamp: str) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM postings WHERE first_seen > ?", (timestamp,)
+    ).fetchone()[0]
 
 
 def get_extractions(
@@ -292,6 +422,18 @@ def get_digest(
     return JobDigest.model_validate_json(row["digest"])
 
 
+def fill_compensation(
+    conn: sqlite3.Connection, source: str, posting_id: str, compensation: str
+) -> None:
+    """Set a posting's compensation unless the scraper already found one."""
+    with conn:
+        conn.execute(
+            "UPDATE postings SET compensation = ? "
+            "WHERE source = ? AND posting_id = ? AND compensation IS NULL",
+            (compensation, source, posting_id),
+        )
+
+
 def save_digest(
     conn: sqlite3.Connection,
     source: str,
@@ -352,13 +494,72 @@ def set_dismissed(
     return cursor.rowcount > 0
 
 
-def close_stale(conn: sqlite3.Connection, days: int = 14) -> int:
+def close_stale(
+    conn: sqlite3.Connection,
+    days: int = 14,
+    skip: list[tuple[str, str | None]] | None = None,
+) -> int:
+    """Close postings not seen for `days` days, except those from the
+    (source, company) pairs in `skip`: scrapers that failed this run, whose
+    postings weren't checked. company None means the whole source."""
+
     cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+    sql = "UPDATE postings SET closed_at = ? WHERE closed_at IS NULL AND last_seen < ?"
+    params: list = [now(), cutoff]
+
+    for source, company in skip or []:
+        if company is None:
+            sql += " AND source != ?"
+            params.append(source)
+        else:
+            sql += " AND NOT (source = ? AND company = ?)"
+            params.extend((source, company))
 
     with conn:
-        cursor = conn.execute(
-            "UPDATE postings SET closed_at =? WHERE closed_at IS NULL AND last_seen < ?",
-            (now(), cutoff),
-        )
+        cursor = conn.execute(sql, params)
 
     return cursor.rowcount
+
+
+def ids_with_description(
+    conn: sqlite3.Connection,
+    source: str,
+    company: str | None,
+    max_age_days: int = 30,
+    refresh_limit: int = 3,
+) -> frozenset[str]:
+    """Postings whose stored description is recent enough to skip re-fetching.
+
+    Up to `refresh_limit` open postings with a description older than
+    `max_age_days` are left out (oldest first), so a few are re-fetched each run
+    and edited postings eventually update. The limit is small because Workday
+    detail requests are rate-limited (5 s apart, see workday.py).
+    """
+    where = "source = ? AND description IS NOT NULL AND description != ''"
+    params: list = [source]
+
+    if company is not None:
+        where += " AND company = ?"
+        params.append(company)
+
+    known = {
+        row[0]
+        for row in conn.execute(
+            f"SELECT posting_id FROM postings WHERE {where}", params
+        )
+    }
+
+    # Closed and dismissed postings aren't shown, so don't spend requests on them.
+    cutoff = (datetime.now(UTC) - timedelta(days=max_age_days)).isoformat()
+    stale = conn.execute(
+        f"""
+        SELECT posting_id FROM postings
+        WHERE {where} AND closed_at IS NULL AND dismissed_at IS NULL
+            AND (description_fetched_at IS NULL OR description_fetched_at < ?)
+        ORDER BY description_fetched_at
+        LIMIT ?
+        """,
+        [*params, cutoff, refresh_limit],
+    )
+
+    return frozenset(known - {row[0] for row in stale})

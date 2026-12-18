@@ -5,14 +5,14 @@ from dataclasses import dataclass, field
 from urllib.parse import parse_qs, urlparse
 
 import httpx
-from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from job_scraper.models import JobPosting
+from job_scraper.scrapers.base import BaseScraper, retrying
 from job_scraper.scrapers.utility import (
+    add_posting,
     clean_description,
     clean_location,
     extract_stack,
-    is_retryable,
     to_utc_iso,
 )
 
@@ -31,8 +31,59 @@ HOST = re.compile(r"^([\w-]+)\.(wd\d+)\.myworkdayjobs\.com$")
 LOCALE = re.compile(r"^[a-z]{2}-[A-Z]{2}$")
 LOCATION_COUNT = re.compile(r"^\d+ Locations?$")
 
-WORKDAY_CONCURRENCY = asyncio.Semaphore(2)  # Limit concurrent Workday requests to avoid rate limiting
-REQUEST_DELAY = 0.5
+# Workday's servers sit behind Cloudflare, which answers 429 after only a handful
+# of requests per minute from one IP, across all Workday companies. Measured in
+# Dec 2026: requests 5 s apart went through; short bursts got 429 that lasted
+# minutes. So: one request at a time across every Workday scraper, 5 s apart.
+WORKDAY_CONCURRENCY = 1
+REQUEST_DELAY = 5.0
+
+
+class WorkdayRateLimitedError(Exception):
+    """Workday answered 429. Not retried: retrying only extends the block."""
+
+
+class WorkdayLimiter:
+    """The concurrency limit, pacing and 429 stop shared by the Workday scrapers
+    of one scrape run. get_scrapers() makes a new one per call, so a 429 stops
+    Workday for the rest of that run only."""
+
+    def __init__(self) -> None:
+        # Created outside a running loop is fine: asyncio primitives bind to the
+        # loop that first waits on them, and a limiter lives for one run.
+        self._semaphore = asyncio.Semaphore(WORKDAY_CONCURRENCY)
+        # Set on the first 429; every later request through this limiter is skipped.
+        self.rate_limited = False
+
+    async def request(
+        self, client: httpx.AsyncClient, method: str, url: str, **kwargs
+    ) -> httpx.Response:
+        """Send one Workday request within the shared limit and pace."""
+
+        async with self._semaphore:
+            if self.rate_limited:
+                raise WorkdayRateLimitedError("skipped: Workday rate-limited this run")
+
+            response = await client.request(
+                method, url, headers=HEADERS, timeout=20, **kwargs
+            )
+            await asyncio.sleep(REQUEST_DELAY)
+
+        if response.status_code == 429:
+            self.rate_limited = True
+            raise WorkdayRateLimitedError(f"429 from {response.url.host}")
+
+        response.raise_for_status()
+
+        return response
+
+
+async def _retrying(call):
+    # Each attempt goes through WorkdayLimiter.request (shared limit, pacing,
+    # 429 stop), so this wraps it rather than using request_with_retry. A 429
+    # raises WorkdayRateLimitedError, which isn't retried.
+    return await retrying(call, attempts=4, min_wait=5, max_wait=10)
+
 
 @dataclass
 class WorkdayConfig:
@@ -67,10 +118,16 @@ def parse_workday_url(url: str) -> WorkdayConfig | None:
     )
 
 
-class WorkdayScraper:
+class WorkdayScraper(BaseScraper):
     source = "workday"
+    # run_scrape sets known_ids (postings with a recent stored description) so only
+    # new and a few stale postings cost a detail request.
+    wants_known_ids = True
 
-    def __init__(self, config: WorkdayConfig):
+    def __init__(self, config: WorkdayConfig, limiter: WorkdayLimiter | None = None):
+        # Pass one limiter to every Workday scraper of a run: Workday's limit is
+        # per IP across all companies. Without one, this scraper gets its own.
+        self.limiter = limiter or WorkdayLimiter()
         self.company = config.tenant
         self.site = config.site
         self.facets = config.facets
@@ -78,21 +135,13 @@ class WorkdayScraper:
         self.origin = f"https://{config.tenant}.{config.shard}.myworkdayjobs.com"
         self.api = f"{self.origin}/wday/cxs/{config.tenant}/{config.site}"
 
-    @property
-    def label(self) -> str:
-        return f"{self.source}/{self.company}"
-
-    @retry(
-        retry=retry_if_exception(is_retryable),
-        stop=stop_after_attempt(4),
-        wait=wait_exponential(min=5, max=10),
-        reraise=True,
-    )
     async def _search_page(
         self, client: httpx.AsyncClient, search: str, offset: int
     ) -> dict:
-        async with WORKDAY_CONCURRENCY:
-            response = await client.post(
+        response = await _retrying(
+            lambda: self.limiter.request(
+                client,
+                "POST",
                 f"{self.api}/jobs",
                 json={
                     "appliedFacets": self.facets,
@@ -100,12 +149,8 @@ class WorkdayScraper:
                     "offset": offset,
                     "searchText": search,
                 },
-                headers=HEADERS,
-                timeout=20,
             )
-            await asyncio.sleep(REQUEST_DELAY)  # Delay to avoid rate limiting
-
-        response.raise_for_status()
+        )
 
         return response.json()
 
@@ -132,44 +177,61 @@ class WorkdayScraper:
 
         return found
 
-    @retry(
-        retry=retry_if_exception(is_retryable),
-        stop=stop_after_attempt(4),
-        wait=wait_exponential(min=5, max=10),
-        reraise=True,
-    )
     async def _detail(self, client: httpx.AsyncClient, path: str) -> dict:
-        async with WORKDAY_CONCURRENCY:
-            response = await client.get(f"{self.api}{path}", headers=HEADERS, timeout=20)
-            await asyncio.sleep(REQUEST_DELAY)  # Delay to avoid rate limiting
-
-        response.raise_for_status()
+        response = await _retrying(
+            lambda: self.limiter.request(client, "GET", f"{self.api}{path}")
+        )
 
         return response.json().get("jobPostingInfo") or {}
 
-    async def _detail_or_empty(
-        self, client: httpx.AsyncClient, sem: asyncio.Semaphore, path: str
-    ) -> dict:
-        async with sem:
-            try:
-                return await self._detail(client, path)
-            except httpx.HTTPError:
-                logger.warning("Workday detail failed: %s%s", self.company, path)
+    async def _detail_or_none(
+        self, client: httpx.AsyncClient, path: str
+    ) -> dict | None:
+        """The detail page, or None if it was skipped or failed. Those postings
+        are built from the listing alone and saved as listing-only."""
 
-                return {}
+        # Known postings keep their stored details, so skip the request.
+        if self._posting_id(path) in self.known_ids:
+            return None
+
+        try:
+            return await self._detail(client, path)
+        except WorkdayRateLimitedError:
+            # The listing is complete, so the scrape still counts; these
+            # postings get their details on a later run.
+            return None
+        except httpx.HTTPError:
+            logger.warning("Workday detail failed: %s%s", self.company, path)
+
+            return None
+
+    def _posting_id(self, path: str) -> str:
+        slug = path.rstrip("/").rsplit("/", 1)[-1]
+
+        return f"{self.company}_{slug}"
 
     async def fetch(self, client: httpx.AsyncClient) -> list[JobPosting]:
         listing = await self._list(client)
         paths = list(listing)
-        sem = asyncio.Semaphore(3)
+        # Concurrency and pacing are enforced per request by self.limiter.
         details = await asyncio.gather(
-            *(self._detail_or_empty(client, sem, p) for p in paths)
+            *(self._detail_or_none(client, p) for p in paths)
         )
+        self.listing_only_ids = frozenset(
+            self._posting_id(path) for path, info in zip(paths, details) if info is None
+        )
+
+        if self.limiter.rate_limited:
+            logger.warning(
+                "workday/%s: rate-limited; some new postings saved without details",
+                self.company,
+            )
 
         postings: list[JobPosting] = []
 
         for path, info in zip(paths, details):
             item = listing[path]
+            info = info or {}
             description = clean_description(info.get("jobDescription"))
             locations = [info.get("location"), *(info.get("additionalLocations") or [])]
             listing_location = item.get("locationsText")
@@ -190,24 +252,26 @@ class WorkdayScraper:
                 "remote" in (remote_type or "").lower()
                 or "remote" in (location or "").lower()
             )
-            slug = path.rstrip("/").rsplit("/", 1)[-1]
-            posted_at = to_utc_iso(item.get("created_at"))
+            # Listing items only have "postedOn" ("Posted 7 Days Ago"); the detail
+            # page has the date. Skipped details leave it None, and the upsert
+            # keeps a stored posted_at.
+            posted_at = to_utc_iso(info.get("startDate"))
 
-            postings.append(
-                JobPosting(
-                    posting_id=f"{self.company}_{slug}",
-                    source=self.source,
-                    company=self.company,
-                    title=item.get("title") or info.get("title") or "",
-                    job_url=job_url,
-                    apply_url=apply_url,
-                    description=description,
-                    location=location,
-                    stack=extract_stack(description),
-                    remote=remote,
-                    workplace_type=remote_type,
-                    posted_at=posted_at,
-                )
+            add_posting(
+                postings,
+                self.label,
+                posting_id=self._posting_id(path),
+                source=self.source,
+                company=self.company,
+                title=item.get("title") or info.get("title") or "",
+                job_url=job_url,
+                apply_url=apply_url,
+                description=description,
+                location=location,
+                stack=extract_stack(description),
+                remote=remote,
+                workplace_type=remote_type,
+                posted_at=posted_at,
             )
 
         logger.info("workday/%s: %d postings", self.company, len(postings))

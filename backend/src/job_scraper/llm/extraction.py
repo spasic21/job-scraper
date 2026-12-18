@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from tenacity import (
     retry,
@@ -9,10 +9,20 @@ from tenacity import (
     wait_exponential,
 )
 
-from job_scraper.llm.client import complete
+from job_scraper.llm.client import (
+    LLM,
+    LLMError,
+    LLMUnavailableError,
+    complete,
+    prompt_char_budget,
+    truncate,
+)
 from job_scraper.models import ExtractedPosting
 
 logger = logging.getLogger(__name__)
+
+# A handful of short fields plus the stack list.
+OUTPUT_TOKENS = 512
 
 SYSTEM_PROMPT = """You extract structured data from job postings.
 
@@ -31,41 +41,66 @@ Return the JSON object and nothing else. No markdown fences, no prose.
 """
 
 
+# Retry only when Ollama is unreachable; it may be starting up. Timeouts and bad
+# output aren't retried: a slow or confused model usually stays that way.
 @retry(
-    retry=retry_if_exception_type(ConnectionError),
+    retry=retry_if_exception_type(LLMUnavailableError),
     stop=stop_after_attempt(5),
     wait=wait_exponential(min=2, max=30),
     reraise=True,
 )
-async def extract_one(text: str) -> ExtractedPosting | None:
+async def extract_one(llm: LLM, text: str) -> ExtractedPosting:
+    wrapper = "<posting>\n{}\n</posting>"
+    budget = prompt_char_budget(
+        SYSTEM_PROMPT, ExtractedPosting, OUTPUT_TOKENS, llm.settings.ollama_num_ctx
+    )
+    text = truncate(text, budget - len(wrapper), "posting for extraction")
+
     return await complete(
-        SYSTEM_PROMPT, f"<posting>\n{text}\n</posting>", ExtractedPosting
+        llm,
+        SYSTEM_PROMPT,
+        wrapper.format(text),
+        ExtractedPosting,
+        max_output_tokens=OUTPUT_TOKENS,
     )
 
 
 async def extract_batch(
+    llm: LLM,
     texts: dict[str, str],
-    on_result: Callable[[str, ExtractedPosting], None] | None,
+    on_result: Callable[[str, ExtractedPosting], Awaitable[None]] | None,
     concurrency: int = 2,
 ) -> dict[str, ExtractedPosting]:
+    """Extract each posting, skipping failures. Never raises for LLM errors.
+
+    If Ollama is still unreachable after one posting's retries, the remaining
+    postings are skipped instead of each waiting out its own retries. The
+    caller keeps those postings un-enriched.
+    """
     semaphore = asyncio.Semaphore(concurrency)
+    ollama_down = asyncio.Event()
     out: dict[str, ExtractedPosting] = {}
 
-    async def bounded(posting_id: str, text: str):
+    async def bounded(posting_id: str, text: str) -> None:
         async with semaphore:
-            try:
-                extracted = await extract_one(text)
-            except ConnectionError:
-                logger.exception("Extraction failed for posting %s", posting_id)
+            if ollama_down.is_set():
                 return
 
-        if extracted is None:
-            return
+            try:
+                extracted = await extract_one(llm, text)
+            except LLMUnavailableError as e:
+                if not ollama_down.is_set():
+                    ollama_down.set()
+                    logger.error("%s Skipping the remaining extractions.", e)
+                return
+            except LLMError as e:
+                logger.warning("Extraction failed for posting %s: %s", posting_id, e)
+                return
 
         out[posting_id] = extracted
 
         if on_result:
-            on_result(posting_id, extracted)
+            await on_result(posting_id, extracted)
 
     results = await asyncio.gather(
         *(bounded(pid, t) for pid, t in texts.items()), return_exceptions=True
@@ -73,7 +108,7 @@ async def extract_batch(
 
     for r in results:
         if isinstance(r, BaseException):
-            logger.warning("Extraction failed: %s", r)
+            logger.error("Extraction crashed", exc_info=r)
 
     failures = len(texts) - len(out)
 

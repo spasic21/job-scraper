@@ -1,7 +1,10 @@
-from job_scraper.llm.client import complete
+from job_scraper.llm.client import LLM, complete, prompt_char_budget, truncate
 from job_scraper.models import JobDigest
 
 MAX_CHARS = 20_000
+# Room for the reply. Postings with long requirement lists produce big digests:
+# one with 75 list items took ~1380 tokens with qwen3:14b.
+OUTPUT_TOKENS = 2048
 
 SYSTEM_PROMPT = """You condense job postings into a structured digest for a job seeker.
 
@@ -26,7 +29,19 @@ Company values, culture descriptions, "who you are" personality lists, benefits 
 Keep every list item short: a phrase, not a sentence."""
 
 
-async def generate_digest(description: str) -> JobDigest | None:
-    text = description[:MAX_CHARS]
+async def generate_digest(llm: LLM, description: str) -> JobDigest:
+    wrapper = "<posting>\n{}\n</posting>"
+    budget = prompt_char_budget(
+        SYSTEM_PROMPT, JobDigest, OUTPUT_TOKENS, llm.settings.ollama_num_ctx
+    )
+    text = truncate(
+        description, min(MAX_CHARS, budget - len(wrapper)), "digest description"
+    )
 
-    return await complete(SYSTEM_PROMPT, f"<posting>\n{text}\n</posting>", JobDigest)
+    return await complete(
+        llm,
+        SYSTEM_PROMPT,
+        wrapper.format(text),
+        JobDigest,
+        max_output_tokens=OUTPUT_TOKENS,
+    )

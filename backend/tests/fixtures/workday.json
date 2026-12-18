@@ -1,0 +1,960 @@
+[
+ {
+  "method": "POST",
+  "url": "https://nvidia.wd5.myworkdayjobs.com/wday/cxs/nvidia/NVIDIAExternalCareerSite/jobs",
+  "status": 200,
+  "content_type": "application/json",
+  "request_json": {
+   "appliedFacets": {
+    "locationHierarchy2": [
+     "0c3f5f117e9a0101f63dc469c3010000"
+    ],
+    "locationHierarchy1": [
+     "2fcb99c455831013ea52fb338f2932d8"
+    ],
+    "jobFamilyGroup": [
+     "0c40f6bd1d8f10ae43ffaefd46dc7e78",
+     "0c40f6bd1d8f10ae43ffbd1459047e84"
+    ]
+   },
+   "limit": 20,
+   "offset": 0,
+   "searchText": "java"
+  },
+  "json": {
+   "total": 2,
+   "jobPostings": [
+    {
+     "title": "Senior Systems Software Engineer - Accelerated Spark Applications",
+     "externalPath": "/job/US-IL-Champaign/Senior-Systems-Software-Engineer---Accelerated-Spark-Applications_JR2028114",
+     "locationsText": "3 Locations",
+     "postedOn": "Posted 22 Days Ago",
+     "bulletFields": [
+      "JR2028114"
+     ]
+    },
+    {
+     "title": "Senior Software Engineer Data Ingestion - AV and Software Infrastucture",
+     "externalPath": "/job/US-WA-Redmond/Senior-Software-Engineer-Data-Ingestion---AV-and-Software-Infrastucture_JR2031576",
+     "locationsText": "4 Locations",
+     "postedOn": "Posted 7 Days Ago",
+     "bulletFields": [
+      "JR2031576"
+     ]
+    }
+   ],
+   "facets": [
+    {
+     "facetParameter": "jobFamilyGroup",
+     "descriptor": "Job Category",
+     "values": [
+      {
+       "descriptor": "Engineering",
+       "id": "0c40f6bd1d8f10ae43ffaefd46dc7e78",
+       "count": 15
+      },
+      {
+       "descriptor": "Sales",
+       "id": "0c40f6bd1d8f10ae43ffcac5bbec7e90",
+       "count": 1
+      },
+      {
+       "descriptor": "IT - Information Technology",
+       "id": "0c40f6bd1d8f10ae43ffbd1459047e84"
+      }
+     ]
+    },
+    {
+     "facetParameter": "workerSubType",
+     "descriptor": "Job Type",
+     "values": [
+      {
+       "descriptor": "Regular Employee",
+       "id": "0c40f6bd1d8f10adf6dae161b1844a15",
+       "count": 15
+      }
+     ]
+    },
+    {
+     "facetParameter": "timeType",
+     "descriptor": "Time Type",
+     "values": [
+      {
+       "descriptor": "Full time",
+       "id": "5509c0b5959810ac0029943377d47364",
+       "count": 15
+      }
+     ]
+    },
+    {
+     "facetParameter": "locationMainGroup",
+     "values": [
+      {
+       "facetParameter": "locationHierarchy2",
+       "descriptor": "Location Type",
+       "values": [
+        {
+         "descriptor": "Office",
+         "id": "0c3f5f117e9a0101f6422f0fe79d0000",
+         "count": 46
+        },
+        {
+         "descriptor": "Remote",
+         "id": "0c3f5f117e9a0101f63dc469c3010000",
+         "count": 15
+        }
+       ]
+      },
+      {
+       "facetParameter": "locationHierarchy1",
+       "descriptor": "Locations",
+       "values": [
+        {
+         "descriptor": "United States",
+         "id": "2fcb99c455831013ea52fb338f2932d8",
+         "count": 15
+        }
+       ]
+      },
+      {
+       "facetParameter": "locations",
+       "descriptor": "Sites",
+       "values": [
+        {
+         "descriptor": "US, CA, Santa Clara",
+         "id": "91336993fab910af6d702fae0bb4c2e8",
+         "count": 12
+        },
+        {
+         "descriptor": "US, CA, Remote",
+         "id": "91336993fab910af6d716528e9d4c406",
+         "count": 9
+        },
+        {
+         "descriptor": "US, Remote",
+         "id": "16fc4607fc4310011e929f7115f90000",
+         "count": 6
+        },
+        {
+         "descriptor": "US, WA, Remote",
+         "id": "91336993fab910af6d7169a81124c410",
+         "count": 4
+        },
+        {
+         "descriptor": "US, NY, Remote",
+         "id": "91336993fab910af6d6ff2800b0cc25c",
+         "count": 3
+        },
+        {
+         "descriptor": "US, TX, Remote",
+         "id": "91336993fab910af6d702939a7fcc2d9",
+         "count": 2
+        },
+        {
+         "descriptor": "US, TX, Austin",
+         "id": "91336993fab910af6d702b631b94c2de",
+         "count": 1
+        },
+        {
+         "descriptor": "US, NC, Durham",
+         "id": "91336993fab910af6d7022e347dcc2ca",
+         "count": 1
+        },
+        {
+         "descriptor": "US, WA, Redmond",
+         "id": "91336993fab910af6d701e82d004c2c0",
+         "count": 1
+        },
+        {
+         "descriptor": "US, MA, Westford",
+         "id": "91336993fab910af6d7008ff1774c28e",
+         "count": 1
+        },
+        {
+         "descriptor": "US, NC, Remote",
+         "id": "91336993fab910af6d7006cdf31cc289",
+         "count": 1
+        },
+        {
+         "descriptor": "US, OR, Remote",
+         "id": "91336993fab910af6d6ff05591bcc257",
+         "count": 1
+        },
+        {
+         "descriptor": "US, MI, Remote",
+         "id": "91336993fab910af6d6fe9a03534c248",
+         "count": 1
+        },
+        {
+         "descriptor": "US, IL, Champaign",
+         "id": "3f056d7dcee210447f581d1002c2e672",
+         "count": 1
+        },
+        {
+         "descriptor": "US, IL, Remote",
+         "id": "91336993fab910af6d714794d4b4c3c5",
+         "count": 1
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "userAuthenticated": false
+  }
+ },
+ {
+  "method": "POST",
+  "url": "https://nvidia.wd5.myworkdayjobs.com/wday/cxs/nvidia/NVIDIAExternalCareerSite/jobs",
+  "status": 200,
+  "content_type": "application/json",
+  "request_json": {
+   "appliedFacets": {
+    "locationHierarchy2": [
+     "0c3f5f117e9a0101f63dc469c3010000"
+    ],
+    "locationHierarchy1": [
+     "2fcb99c455831013ea52fb338f2932d8"
+    ],
+    "jobFamilyGroup": [
+     "0c40f6bd1d8f10ae43ffaefd46dc7e78",
+     "0c40f6bd1d8f10ae43ffbd1459047e84"
+    ]
+   },
+   "limit": 20,
+   "offset": 0,
+   "searchText": "react"
+  },
+  "json": {
+   "total": 0,
+   "jobPostings": [],
+   "facets": [
+    {
+     "facetParameter": "jobFamilyGroup",
+     "descriptor": "Job Category",
+     "values": [
+      {
+       "descriptor": "Engineering",
+       "id": "0c40f6bd1d8f10ae43ffaefd46dc7e78",
+       "count": 14
+      },
+      {
+       "descriptor": "Sales",
+       "id": "0c40f6bd1d8f10ae43ffcac5bbec7e90",
+       "count": 2
+      },
+      {
+       "descriptor": "Program Manager",
+       "id": "0c40f6bd1d8f10ae43ffc668c6847e8c",
+       "count": 1
+      },
+      {
+       "descriptor": "Operations",
+       "id": "0c40f6bd1d8f10ae43ffc3fc7d8c7e8a",
+       "count": 1
+      },
+      {
+       "descriptor": "IT - Information Technology",
+       "id": "0c40f6bd1d8f10ae43ffbd1459047e84",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "facetParameter": "workerSubType",
+     "descriptor": "Job Type",
+     "values": [
+      {
+       "descriptor": "Regular Employee",
+       "id": "0c40f6bd1d8f10adf6dae161b1844a15",
+       "count": 15
+      }
+     ]
+    },
+    {
+     "facetParameter": "timeType",
+     "descriptor": "Time Type",
+     "values": [
+      {
+       "descriptor": "Full time",
+       "id": "5509c0b5959810ac0029943377d47364",
+       "count": 15
+      }
+     ]
+    },
+    {
+     "facetParameter": "locationMainGroup",
+     "values": [
+      {
+       "facetParameter": "locationHierarchy2",
+       "descriptor": "Location Type",
+       "values": [
+        {
+         "descriptor": "Office",
+         "id": "0c3f5f117e9a0101f6422f0fe79d0000",
+         "count": 42
+        },
+        {
+         "descriptor": "Remote",
+         "id": "0c3f5f117e9a0101f63dc469c3010000",
+         "count": 15
+        }
+       ]
+      },
+      {
+       "facetParameter": "locationHierarchy1",
+       "descriptor": "Locations",
+       "values": [
+        {
+         "descriptor": "United States",
+         "id": "2fcb99c455831013ea52fb338f2932d8",
+         "count": 15
+        },
+        {
+         "descriptor": "Germany",
+         "id": "2fcb99c455831013ea52adc65f5d3254",
+         "count": 1
+        },
+        {
+         "descriptor": "India",
+         "id": "2fcb99c455831013ea52b82135ba3266",
+         "count": 1
+        }
+       ]
+      },
+      {
+       "facetParameter": "locations",
+       "descriptor": "Sites",
+       "values": [
+        {
+         "descriptor": "US, CA, Santa Clara",
+         "id": "91336993fab910af6d702fae0bb4c2e8",
+         "count": 14
+        },
+        {
+         "descriptor": "US, CA, Remote",
+         "id": "91336993fab910af6d716528e9d4c406",
+         "count": 8
+        },
+        {
+         "descriptor": "US, Remote",
+         "id": "16fc4607fc4310011e929f7115f90000",
+         "count": 5
+        },
+        {
+         "descriptor": "US, TX, Austin",
+         "id": "91336993fab910af6d702b631b94c2de",
+         "count": 3
+        },
+        {
+         "descriptor": "US, WA, Remote",
+         "id": "91336993fab910af6d7169a81124c410",
+         "count": 3
+        },
+        {
+         "descriptor": "US, TX, Remote",
+         "id": "91336993fab910af6d702939a7fcc2d9",
+         "count": 2
+        },
+        {
+         "descriptor": "US, NC, Durham",
+         "id": "91336993fab910af6d7022e347dcc2ca",
+         "count": 2
+        },
+        {
+         "descriptor": "US, MA, Westford",
+         "id": "91336993fab910af6d7008ff1774c28e",
+         "count": 2
+        },
+        {
+         "descriptor": "US, NY, Remote",
+         "id": "91336993fab910af6d6ff2800b0cc25c",
+         "count": 2
+        },
+        {
+         "descriptor": "US, CO, Remote",
+         "id": "91336993fab910af6d716c1bb8d4c415",
+         "count": 2
+        },
+        {
+         "descriptor": "US, OR, Hillsboro",
+         "id": "91336993fab910af6d7027195454c2d4",
+         "count": 1
+        },
+        {
+         "descriptor": "US, MI, Remote",
+         "id": "91336993fab910af6d6fe9a03534c248",
+         "count": 1
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "userAuthenticated": false
+  }
+ },
+ {
+  "method": "POST",
+  "url": "https://nvidia.wd5.myworkdayjobs.com/wday/cxs/nvidia/NVIDIAExternalCareerSite/jobs",
+  "status": 200,
+  "content_type": "application/json",
+  "request_json": {
+   "appliedFacets": {
+    "locationHierarchy2": [
+     "0c3f5f117e9a0101f63dc469c3010000"
+    ],
+    "locationHierarchy1": [
+     "2fcb99c455831013ea52fb338f2932d8"
+    ],
+    "jobFamilyGroup": [
+     "0c40f6bd1d8f10ae43ffaefd46dc7e78",
+     "0c40f6bd1d8f10ae43ffbd1459047e84"
+    ]
+   },
+   "limit": 20,
+   "offset": 0,
+   "searchText": "python"
+  },
+  "json": {
+   "total": 0,
+   "jobPostings": [],
+   "facets": [
+    {
+     "facetParameter": "jobFamilyGroup",
+     "descriptor": "Job Category",
+     "values": [
+      {
+       "descriptor": "Engineering",
+       "id": "0c40f6bd1d8f10ae43ffaefd46dc7e78",
+       "count": 166
+      },
+      {
+       "descriptor": "Sales",
+       "id": "0c40f6bd1d8f10ae43ffcac5bbec7e90",
+       "count": 28
+      },
+      {
+       "descriptor": "Professional Services",
+       "id": "e8bdc341a93101bd5f4d2b0a1c005e36",
+       "count": 8
+      },
+      {
+       "descriptor": "Univ Employment",
+       "id": "0c40f6bd1d8f10ae43ffda1e8d447e94",
+       "count": 5
+      },
+      {
+       "descriptor": "Marketing",
+       "id": "0c40f6bd1d8f10ae43ffc19725ec7e88",
+       "count": 4
+      },
+      {
+       "descriptor": "Research",
+       "id": "0c40f6bd1d8f10ae43ffc8817cf47e8e",
+       "count": 2
+      },
+      {
+       "descriptor": "Program Manager",
+       "id": "0c40f6bd1d8f10ae43ffc668c6847e8c",
+       "count": 2
+      },
+      {
+       "descriptor": "IT - Information Technology",
+       "id": "0c40f6bd1d8f10ae43ffbd1459047e84",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "facetParameter": "workerSubType",
+     "descriptor": "Job Type",
+     "values": [
+      {
+       "descriptor": "Regular Employee",
+       "id": "0c40f6bd1d8f10adf6dae161b1844a15",
+       "count": 160
+      },
+      {
+       "descriptor": "Management",
+       "id": "0c40f6bd1d8f10adf6dae2cd57444a16",
+       "count": 6
+      },
+      {
+       "descriptor": "New College Graduate",
+       "id": "ab40a98049581037a3ada55b087049b7",
+       "count": 1
+      }
+     ]
+    },
+    {
+     "facetParameter": "timeType",
+     "descriptor": "Time Type",
+     "values": [
+      {
+       "descriptor": "Full time",
+       "id": "5509c0b5959810ac0029943377d47364",
+       "count": 167
+      }
+     ]
+    },
+    {
+     "facetParameter": "locationMainGroup",
+     "values": [
+      {
+       "facetParameter": "locationHierarchy2",
+       "descriptor": "Location Type",
+       "values": [
+        {
+         "descriptor": "Office",
+         "id": "0c3f5f117e9a0101f6422f0fe79d0000",
+         "count": 493
+        },
+        {
+         "descriptor": "Remote",
+         "id": "0c3f5f117e9a0101f63dc469c3010000",
+         "count": 167
+        }
+       ]
+      },
+      {
+       "facetParameter": "locationHierarchy1",
+       "descriptor": "Locations",
+       "values": [
+        {
+         "descriptor": "United States",
+         "id": "2fcb99c455831013ea52fb338f2932d8",
+         "count": 167
+        },
+        {
+         "descriptor": "Poland",
+         "id": "2fcb99c455831013ea52d8783aa0329c",
+         "count": 8
+        },
+        {
+         "descriptor": "Ukraine",
+         "id": "970bf8c909a7012c3733f063d3000107",
+         "count": 5
+        },
+        {
+         "descriptor": "Germany",
+         "id": "2fcb99c455831013ea52adc65f5d3254",
+         "count": 5
+        },
+        {
+         "descriptor": "India",
+         "id": "2fcb99c455831013ea52b82135ba3266",
+         "count": 4
+        },
+        {
+         "descriptor": "Vietnam",
+         "id": "2fcb99c455831013ea52fea3f8d732de",
+         "count": 3
+        },
+        {
+         "descriptor": "United Kingdom",
+         "id": "2fcb99c455831013ea52f785717432d2",
+         "count": 3
+        },
+        {
+         "descriptor": "Switzerland",
+         "id": "2fcb99c455831013ea52e9ef1a0032ba",
+         "count": 3
+        },
+        {
+         "descriptor": "Singapore",
+         "id": "2fcb99c455831013ea52df1adb7432a8",
+         "count": 2
+        },
+        {
+         "descriptor": "Netherlands",
+         "id": "2fcb99c455831013ea52d0e0e4583290",
+         "count": 2
+        },
+        {
+         "descriptor": "Canada",
+         "id": "2fcb99c455831013ea529c3b93ba3236",
+         "count": 2
+        },
+        {
+         "descriptor": "Taiwan",
+         "id": "2fcb99c455831013ea52ed162d4932c0",
+         "count": 1
+        },
+        {
+         "descriptor": "Spain",
+         "id": "2fcb99c455831013ea52e31a43e832ae",
+         "count": 1
+        },
+        {
+         "descriptor": "Italy",
+         "id": "2fcb99c455831013ea52bf52796c3272",
+         "count": 1
+        },
+        {
+         "descriptor": "France",
+         "id": "2fcb99c455831013ea52aa2df70e324e",
+         "count": 1
+        },
+        {
+         "descriptor": "Czechia",
+         "id": "2fcb99c455831013ea52a358b3d53242",
+         "count": 1
+        }
+       ]
+      },
+      {
+       "facetParameter": "locations",
+       "descriptor": "Sites",
+       "values": [
+        {
+         "descriptor": "US, CA, Santa Clara",
+         "id": "91336993fab910af6d702fae0bb4c2e8",
+         "count": 139
+        },
+        {
+         "descriptor": "US, CA, Remote",
+         "id": "91336993fab910af6d716528e9d4c406",
+         "count": 114
+        },
+        {
+         "descriptor": "US, Remote",
+         "id": "16fc4607fc4310011e929f7115f90000",
+         "count": 47
+        },
+        {
+         "descriptor": "US, WA, Remote",
+         "id": "91336993fab910af6d7169a81124c410",
+         "count": 47
+        },
+        {
+         "descriptor": "US, TX, Remote",
+         "id": "91336993fab910af6d702939a7fcc2d9",
+         "count": 41
+        },
+        {
+         "descriptor": "US, TX, Austin",
+         "id": "91336993fab910af6d702b631b94c2de",
+         "count": 35
+        },
+        {
+         "descriptor": "US, NY, Remote",
+         "id": "91336993fab910af6d6ff2800b0cc25c",
+         "count": 23
+        },
+        {
+         "descriptor": "US, MA, Remote",
+         "id": "91336993fab910af6d702d89918cc2e3",
+         "count": 22
+        },
+        {
+         "descriptor": "US, WA, Redmond",
+         "id": "91336993fab910af6d701e82d004c2c0",
+         "count": 15
+        },
+        {
+         "descriptor": "US, NC, Remote",
+         "id": "91336993fab910af6d7006cdf31cc289",
+         "count": 14
+        },
+        {
+         "descriptor": "US, OR, Remote",
+         "id": "91336993fab910af6d6ff05591bcc257",
+         "count": 14
+        },
+        {
+         "descriptor": "US, CO, Remote",
+         "id": "91336993fab910af6d716c1bb8d4c415",
+         "count": 12
+        },
+        {
+         "descriptor": "US, NC, Durham",
+         "id": "91336993fab910af6d7022e347dcc2ca",
+         "count": 9
+        },
+        {
+         "descriptor": "US, MA, Westford",
+         "id": "91336993fab910af6d7008ff1774c28e",
+         "count": 9
+        },
+        {
+         "descriptor": "US, IL, Remote",
+         "id": "91336993fab910af6d714794d4b4c3c5",
+         "count": 9
+        },
+        {
+         "descriptor": "US, WA, Seattle",
+         "id": "d2088e737cbb01d5e2be9e52ce01926f",
+         "count": 7
+        },
+        {
+         "descriptor": "US, OR, Hillsboro",
+         "id": "91336993fab910af6d7027195454c2d4",
+         "count": 7
+        },
+        {
+         "descriptor": "US, PA, Remote",
+         "id": "91336993fab910af6d700193f3c4c27f",
+         "count": 7
+        },
+        {
+         "descriptor": "US, DC, Remote",
+         "id": "91336993fab910af6d713a0f5044c3a7",
+         "count": 6
+        },
+        {
+         "descriptor": "US, NJ, Remote",
+         "id": "91336993fab910af6d7152b6749cc3de",
+         "count": 4
+        },
+        {
+         "descriptor": "US, FL, Remote",
+         "id": "91336993fab910af6d7020bf3b14c2c5",
+         "count": 3
+        },
+        {
+         "descriptor": "US, GA, Remote",
+         "id": "91336993fab910af6d6fe4b908fcc23e",
+         "count": 3
+        },
+        {
+         "descriptor": "US, AZ, Remote",
+         "id": "91336993fab910af6d7013ca699cc2a7",
+         "count": 2
+        },
+        {
+         "descriptor": "US, SC, Remote",
+         "id": "91336993fab910af6d6ffb099324c270",
+         "count": 2
+        },
+        {
+         "descriptor": "US, NY, New York",
+         "id": "d2088e737cbb01293f745dc7ce017070",
+         "count": 2
+        },
+        {
+         "descriptor": "US, VA, Remote",
+         "id": "91336993fab910af6d7159be65c4c3ed",
+         "count": 2
+        },
+        {
+         "descriptor": "US, WI, Remote",
+         "id": "91336993fab910af6d701c62554cc2bb",
+         "count": 1
+        },
+        {
+         "descriptor": "US, NV, Remote",
+         "id": "91336993fab910af6d7015dee21cc2ac",
+         "count": 1
+        },
+        {
+         "descriptor": "US, UT, Remote",
+         "id": "91336993fab910af6d6fee30ae1cc252",
+         "count": 1
+        },
+        {
+         "descriptor": "US, MI, Remote",
+         "id": "91336993fab910af6d6fe9a03534c248",
+         "count": 1
+        },
+        {
+         "descriptor": "US, IL, Champaign",
+         "id": "3f056d7dcee210447f581d1002c2e672",
+         "count": 1
+        },
+        {
+         "descriptor": "US, NE, Remote",
+         "id": "91336993fab910af6d71a57028ccc492",
+         "count": 1
+        },
+        {
+         "descriptor": "US, SD, Remote",
+         "id": "91336993fab910af6d715788d0b4c3e8",
+         "count": 1
+        }
+       ]
+      }
+     ]
+    }
+   ],
+   "userAuthenticated": false
+  }
+ },
+ {
+  "method": "GET",
+  "url": "https://nvidia.wd5.myworkdayjobs.com/wday/cxs/nvidia/NVIDIAExternalCareerSite/job/US-WA-Redmond/Senior-Software-Engineer-Data-Ingestion---AV-and-Software-Infrastucture_JR2031576",
+  "status": 200,
+  "content_type": "application/json",
+  "json": {
+   "jobPostingInfo": {
+    "id": "8b2a83832dac1057bdd1d9c864130000",
+    "title": "Senior Software Engineer Data Ingestion - AV and Software Infrastucture",
+    "jobDescription": "<p><span style=\"color:#000000\">NVIDIA’s Autonomous Vehicle Infrastructure and Software Infrastructure teams build platforms that engineers use to develop, test, and deliver software at scale. We are looking for an data ingestion engineer to help optimize workflows for ingesting complex sensor data for physical AI so that validation and training can operate efficiently at very large scale.</span></p><p style=\"color:!important\"><span style=\"color:#000000\"><br /></span></p><p style=\"color:!important\"><span style=\"color:#000000\">In this role, you will work closely with software engineers on the vehicle platform and simulation teams while helping them interface with scaled distributed computing in our data centers. e data, and the software development lifecycle.</span></p><p style=\"color:!important\"><span style=\"color:#000000\"><br /></span></p><p style=\"color:!important\"><span style=\"color:#000000\"><b>What you’ll be doing:</b></span></p><ul><li style=\"color:!important\"><span style=\"color:#000000\">Review application designs and code, test and debug live system, and help teams address data issues.</span></li><li style=\"color:!important\"><span style=\"color:#000000\">Design and implement new optimizations, data formats and workflow techniques.</span></li><li style=\"color:!important\"><span style=\"color:#000000\">Build reusable libraries, tooling, and reference implementations that make efficient patterns straightforward to adopt.</span></li></ul><p style=\"color:!important\"><span style=\"color:#000000\"><br /></span></p><p style=\"color:!important\"><span style=\"color:#000000\"><b>What we need to see:</b></span></p><ul><li style=\"color:!important\"><span style=\"color:#000000\">12&#43; years of relevant experience and a BS or MS in Computer Science, Computer Engineering, or a related field, or equivalent experience.</span></li><li style=\"color:!important\"><span style=\"color:#000000\">Experience building and operating production software, with substantial work in application or product security.</span></li><li style=\"color:!important\"><span style=\"color:#000000\">Strong programming skills in Go, Python, Java, C&#43;&#43;, or a comparable language, and the ability to review and modify unfamiliar code.</span></li><li style=\"color:!important\"><span style=\"color:#000000\">Practical understanding of scaled distributed systems.</span></li><li style=\"color:!important\"><span style=\"color:#000000\">Experience with workflows for  distributed systems.</span></li><li style=\"color:!important\"><span style=\"color:#000000\">Clear communication and experience working collaboratively with engineering teams.</span></li></ul><p style=\"color:!important\"><span style=\"color:#000000\"><br /></span></p><p style=\"color:!important\"><span style=\"color:#000000\"><b>Ways to stand out from the crowd:</b></span></p><ul><li style=\"color:!important\"><span style=\"color:#000000\">Experience with golang, temporal, proficient C&#43;&#43;.</span></li><li style=\"color:!important\"><span style=\"color:#000000\">Familiarity with Kubernetes, cloud IAM, infrastructure as code, and CI/CD systems.</span></li><li style=\"color:!important\"><span style=\"color:#000000\">Experience improving transparency and efficiency in large systems</span></li></ul><br /><p>Widely considered to be one of the technology world’s most desirable employers, NVIDIA offers highly competitive salaries and a comprehensive benefits package. As you plan your future, see what we can offer to you and your family www.nvidiabenefits.com/</p><br /><p>#LI-Hybrid</p><p style=\"text-align:inherit\"></p><p style=\"text-align:inherit\"></p>Your base salary will be determined based on your location, experience, and other objective job-related factors. The expected base salary range for this position is 232,500 USD – 442,000 USD.<div><div><div><div><div><div><div><p></p><p><span>You will also be eligible for equity and <a href=\"https://www.nvidia.com/en-us/benefits/\" target=\"_blank\">benefits</a>.</span></p><p></p></div></div></div></div></div></div></div>Applications for this job will be accepted at least until December 14, 2026.<p></p><p>This posting is for an existing vacancy. </p><p>NVIDIA uses AI tools in its recruiting processes.</p><p></p>NVIDIA is committed to fostering an inclusive work environment and proud to be an equal opportunity employer. As we highly value diversity in our current and future employees, we do not discriminate (including in our hiring and promotion practices) on the basis of race, religion, color, national origin, gender, gender expression, sexual orientation, age, marital status, veteran status, disability status or any other characteristic protected by law.<p style=\"text-align:inherit\"></p><p style=\"text-align:inherit\"></p>",
+    "location": "US, WA, Redmond",
+    "additionalLocations": [
+     "US, NY, Remote",
+     "US, CA, Remote",
+     "US, CA, Santa Clara"
+    ],
+    "postedOn": "Posted 7 Days Ago",
+    "startDate": "2026-12-10",
+    "timeType": "Full time",
+    "jobReqId": "JR2031576",
+    "jobPostingId": "Senior-Software-Engineer-Data-Ingestion---AV-and-Software-Infrastucture_JR2031576",
+    "jobPostingSiteId": "NVIDIAExternalCareerSite",
+    "country": {
+     "descriptor": "United States of America",
+     "id": "bc33aa3152ec42d4995f4791a106ed09"
+    },
+    "canApply": true,
+    "posted": true,
+    "includeResumeParsing": true,
+    "jobRequisitionLocation": {
+     "descriptor": "US, WA, Redmond",
+     "country": {
+      "descriptor": "United States of America",
+      "id": "bc33aa3152ec42d4995f4791a106ed09",
+      "alpha2Code": "US"
+     }
+    },
+    "externalUrl": "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/job/US-WA-Redmond/Senior-Software-Engineer-Data-Ingestion---AV-and-Software-Infrastucture_JR2031576",
+    "questionnaireId": "2f2764b3a82910064296831695150000"
+   },
+   "hiringOrganization": {
+    "name": "2100 NVIDIA USA",
+    "url": ""
+   },
+   "similarJobs": [
+    {
+     "title": "Senior Software Engineer - AI Inference Performance",
+     "externalPath": "/job/US-CA-Santa-Clara/Senior-Software-Engineer---AI-Inference-Performance_JR2024262",
+     "timeType": "Full time",
+     "locationsText": "US, CA, Santa Clara",
+     "postedOn": "Posted 10 Days Ago",
+     "startDate": "2026-12-07"
+    },
+    {
+     "title": "Senior Software Engineer, AI-Enabled Production Tools",
+     "externalPath": "/job/US-CA-Remote/Senior-Software-Engineer--AI-Enabled-Production-Tools_JR2027029",
+     "timeType": "Full time",
+     "locationsText": "2 Locations",
+     "postedOn": "Posted 22 Days Ago",
+     "startDate": "2026-11-25"
+    },
+    {
+     "title": "Senior Software Engineer, AI Frameworks",
+     "externalPath": "/job/US-CA-Santa-Clara/Senior-Software-Engineer--AI-Frameworks_JR2015296",
+     "timeType": "Full time",
+     "locationsText": "2 Locations",
+     "postedOn": "Posted 22 Days Ago",
+     "startDate": "2026-11-25"
+    },
+    {
+     "title": "Senior Software Engineer, CAD Tool Development - Circuits",
+     "externalPath": "/job/US-CA-Santa-Clara/Senior-Software-Engineer--CAD-Tool-Development---Circuits_JR2025518",
+     "timeType": "Full time",
+     "locationsText": "US, CA, Santa Clara",
+     "postedOn": "Posted 22 Days Ago",
+     "startDate": "2026-11-25"
+    },
+    {
+     "title": "Senior Staff Software Engineer - Data Engineering",
+     "externalPath": "/job/US-CA-Santa-Clara/Senior-Staff-Software-Engineer---Data-Engineering_JR2028539-1",
+     "timeType": "Full time",
+     "locationsText": "US, CA, Santa Clara",
+     "postedOn": "Posted 22 Days Ago",
+     "startDate": "2026-11-25"
+    }
+   ],
+   "userAuthenticated": false
+  }
+ },
+ {
+  "method": "GET",
+  "url": "https://nvidia.wd5.myworkdayjobs.com/wday/cxs/nvidia/NVIDIAExternalCareerSite/job/US-IL-Champaign/Senior-Systems-Software-Engineer---Accelerated-Spark-Applications_JR2028114",
+  "status": 200,
+  "content_type": "application/json",
+  "json": {
+   "jobPostingInfo": {
+    "id": "faa6a0b37d861047b8d096dbd6d20000",
+    "title": "Senior Systems Software Engineer - Accelerated Spark Applications",
+    "jobDescription": "<p>NVIDIA has been transforming computer graphics, PC gaming, and accelerated computing for more than 25 years. It’s a unique legacy of innovation that’s fueled by great technology—and amazing people. Today, we’re tapping into the unlimited potential of AI to define the next era of computing. An era in which our GPU acts as the brains of computers, robots, and self-driving cars that can understand the world. Doing what’s never been done before takes vision, innovation, and the world’s best talent. As an NVIDIAN, you’ll be immersed in a diverse, supportive environment where everyone is inspired to do their best work. Come join the team and see how you can make a lasting impact on the world.</p><br /><p>NVIDIA is seeking a Senior Systems Software Engineer for the Apache Spark Acceleration group. GPU accelerated data processing has moved from proof of concept to production deployments. Enterprises now recognize the need for accelerated computing to handle large data processing needs. Multi-node GPU deployments reduce cloud computing costs and lower the latency of batch ETL workloads. At NVIDIA, we accelerate Apache Spark with an open source plugin that speeds up Spark applications on GPUs without code changes, and our cuDF Spark library is integrated with AWS EMR, Databricks, Google Dataproc, Oracle Cloud Data Flow, Bytedance Volcengine, Tencent Cloud and Cloudera. This role is on the team that runs that acceleration as a handled Spark service inside NVIDIA. The service accomplishes production data pipelines for NVIDIA’s internal data platform at thousands of jobs an hour on Kubernetes and AWS, under a customer SLA. It packages the cuDF Spark plugin and a CPU/GPU workload router into an API-based service built on Spark Connect, Kyuubi, Helm and Flux. You will work across all three layers: the service, the GPU Spark runtime, and the router.</p><br /><p><b>What you’ll be doing:</b></p><ul><li>Design, build and operate hosted Spark service control plane on Kubernetes: the Java REST API, the Spark Connect runner, Kyuubi, and deployment using Helm charts and Flux </li><li>Own code review for one or more services end to end and keep them releasable on the release train</li><li>Extend the cuDF Spark runtime and the CPU/GPU workload router in Scala and Java, including interoperability with Delta Lake, Apache Iceberg and Unity Catalog</li><li>Investigate production failures on clusters running more than a thousand concurrent jobs together with the customer team and upstream library teams, and drive fixes to closure</li><li>Instrument metrics, dashboards and alerts; take part in the on-call rotation and keep the runbooks current</li><li>Provide recommendations and feedback to teams regarding decisions surrounding topics such as infrastructure, continuous integration and testing strategy</li></ul><br /><p><b>What we need to see:</b></p><ul><li>BS, MS, or PhD in Computer Science, Computer Engineering, or a closely related field (or equivalent experience)</li><li>9&#43; years of experience in software development</li><li>Strong distributed-systems fundamentals and proficiency in Java or Scala, plus C&#43;&#43; or Python</li><li>Hands-on experience operating services on Kubernetes, on-premise or cloud</li><li>Experience owning or reviewing a long-lived server: REST front ends, proxies or request routers, JDBC or Thrift services</li><li>Experience supporting enterprise or internal production customers, including on-call</li><li>Experience using AI tools in software development</li></ul><br /><p><b>Ways to stand out from the crowd:</b></p><ul><li>Apache Spark internals, Spark Connect, or Kyuubi</li><li>Delta Lake, Apache Iceberg or Unity Catalog integration work</li><li>GPU data processing with cuDF, or CUDA experience</li><li>Significant contributions to data platform projects committed to collaboration and shared development (Apache Spark, Velox, Presto, Apache Arrow, Apache DataFusion)<br /></li></ul><p>Widely Is considered to be one of the technology world’s most desirable employers, NVIDIA offers highly competitive salaries and a comprehensive benefits package. As you plan your future, see what we can offer to you and your family <a target=\"_blank\" href=\"http://www.nvidiabenefits.com/\"><span style=\"color:#0000ff\"><u>www.nvidiabenefits.com/</u></span></a></p><p style=\"text-align:inherit\"></p><p style=\"text-align:inherit\"></p>Your base salary will be determined based on your location, experience, and other objective job-related factors. The expected base salary range for this position is 187,500 USD – 364,000 USD.<div><div><div><div><div><div><div><p></p><p><span>You will also be eligible for equity and <a href=\"https://www.nvidia.com/en-us/benefits/\" target=\"_blank\">benefits</a>.</span></p><p></p></div></div></div></div></div></div></div>Applications for this job will be accepted at least until November 29, 2026.<p></p><p>This posting is for an existing vacancy. </p><p>NVIDIA uses AI tools in its recruiting processes.</p><p></p>NVIDIA is committed to fostering an inclusive work environment and proud to be an equal opportunity employer. As we highly value diversity in our current and future employees, we do not discriminate (including in our hiring and promotion practices) on the basis of race, religion, color, national origin, gender, gender expression, sexual orientation, age, marital status, veteran status, disability status or any other characteristic protected by law.<p style=\"text-align:inherit\"></p><p style=\"text-align:inherit\"></p>",
+    "location": "US, IL, Champaign",
+    "additionalLocations": [
+     "US, IL, Remote",
+     "US, CA, Santa Clara"
+    ],
+    "postedOn": "Posted 22 Days Ago",
+    "startDate": "2026-11-25",
+    "timeType": "Full time",
+    "jobReqId": "JR2028114",
+    "jobPostingId": "Senior-Systems-Software-Engineer---Accelerated-Spark-Applications_JR2028114",
+    "jobPostingSiteId": "NVIDIAExternalCareerSite",
+    "country": {
+     "descriptor": "United States of America",
+     "id": "bc33aa3152ec42d4995f4791a106ed09"
+    },
+    "canApply": true,
+    "posted": true,
+    "includeResumeParsing": true,
+    "jobRequisitionLocation": {
+     "descriptor": "US, IL, Champaign",
+     "country": {
+      "descriptor": "United States of America",
+      "id": "bc33aa3152ec42d4995f4791a106ed09",
+      "alpha2Code": "US"
+     }
+    },
+    "externalUrl": "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite/job/US-IL-Champaign/Senior-Systems-Software-Engineer---Accelerated-Spark-Applications_JR2028114",
+    "questionnaireId": "2f2764b3a82910064296831695150000"
+   },
+   "hiringOrganization": {
+    "name": "2100 NVIDIA USA",
+    "url": ""
+   },
+   "similarJobs": [
+    {
+     "title": "Senior System Software Engineer",
+     "externalPath": "/job/US-CA-Santa-Clara/Senior-System-Software-Engineer_JR2011624",
+     "timeType": "Full time",
+     "locationsText": "3 Locations",
+     "postedOn": "Posted 22 Days Ago",
+     "startDate": "2026-11-25"
+    },
+    {
+     "title": "Senior Systems Software Engineer, Accelerated Kubernetes Performance and Scale - DGX Cloud",
+     "externalPath": "/job/US-CA-Santa-Clara/Senior-Systems-Software-Engineer--Accelerated-Kubernetes-Performance-and-Scale---DGX-Cloud_JR2020019",
+     "timeType": "Full time",
+     "locationsText": "2 Locations",
+     "postedOn": "Posted 22 Days Ago",
+     "startDate": "2026-11-25"
+    },
+    {
+     "title": "Senior Systems Software Engineer, Compute Stack Acceleration",
+     "externalPath": "/job/US-CA-Santa-Clara/Senior-Systems-Software-Engineer--Compute-Stack-Acceleration_JR2021549",
+     "timeType": "Full time",
+     "locationsText": "4 Locations",
+     "postedOn": "Posted 22 Days Ago",
+     "startDate": "2026-11-25"
+    },
+    {
+     "title": "Senior System Software Engineer, Agentic Retrieval",
+     "externalPath": "/job/US-CA-Santa-Clara/Senior-System-Software-Engineer--Agentic-Retrieval_JR2026513",
+     "timeType": "Full time",
+     "locationsText": "5 Locations",
+     "postedOn": "Posted 9 Days Ago",
+     "startDate": "2026-12-08"
+    },
+    {
+     "title": "Senior System Software Engineer— Autonomous Driving Context Fusion",
+     "externalPath": "/job/US-CA-Santa-Clara/Senior-System-Software-Engineer--Autonomous-Driving-Context-Fusion_JR2028517",
+     "timeType": "Full time",
+     "locationsText": "US, CA, Santa Clara",
+     "postedOn": "Posted 22 Days Ago",
+     "startDate": "2026-11-25"
+    }
+   ],
+   "userAuthenticated": false
+  }
+ }
+]

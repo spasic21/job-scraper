@@ -1,10 +1,16 @@
 import html
+import logging
 import re
 from datetime import UTC, datetime
 
 import httpx
 from bs4 import BeautifulSoup, Tag
 from bs4.element import NavigableString
+from pydantic import ValidationError
+
+from job_scraper.models import JobPosting
+
+logger = logging.getLogger(__name__)
 
 PLACEHOLDER_LOCATIONS = {"n/a", "na", "none", "-", ""}
 
@@ -89,7 +95,8 @@ def is_remote(location: str | None) -> bool | None:
 
 
 def format_salary(low: int | None, high: int | None) -> str | None:
-    if low is None or high is None:
+    # RemoteOK sends 0 for both when a posting has no salary.
+    if not low or not high:
         return None
 
     return f"${low:,} - ${high:,}"
@@ -130,5 +137,25 @@ def to_utc_iso(value: str | float | None) -> str | None:
                 dt = dt.replace(tzinfo=UTC)
 
         return dt.astimezone(UTC).isoformat()
-    except (ValueError, OverflowError, OSError):
+    except ValueError, OverflowError, OSError:
         return None
+
+
+def add_posting(postings: list[JobPosting], label: str, **fields) -> None:
+    """Build a JobPosting and append it, skipping it if its only problem is the
+    job_url (not an absolute http(s) URL). One bad link from a job board shouldn't
+    fail the whole scrape. Any other validation error still raises, so a changed
+    API shape fails loudly."""
+
+    try:
+        postings.append(JobPosting(**fields))
+    except ValidationError as exc:
+        if any(err["loc"] != ("job_url",) for err in exc.errors()):
+            raise
+
+        logger.warning(
+            "%s: skipping posting %s: job_url %r is not an http(s) URL",
+            label,
+            fields.get("posting_id"),
+            fields.get("job_url"),
+        )

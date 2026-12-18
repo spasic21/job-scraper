@@ -1,4 +1,11 @@
-from job_scraper.llm.client import LLM, complete, prompt_char_budget, truncate
+from job_scraper.llm.client import (
+    LLM,
+    complete,
+    prompt_char_budget,
+    truncate,
+    wrap_overhead,
+    wrap_untrusted,
+)
 from job_scraper.models import JobDigest
 
 MAX_CHARS = 20_000
@@ -30,18 +37,19 @@ Keep every list item short: a phrase, not a sentence."""
 
 
 async def generate_digest(llm: LLM, description: str) -> JobDigest:
-    wrapper = "<posting>\n{}\n</posting>"
     budget = prompt_char_budget(
         SYSTEM_PROMPT, JobDigest, OUTPUT_TOKENS, llm.settings.ollama_num_ctx
     )
     text = truncate(
-        description, min(MAX_CHARS, budget - len(wrapper)), "digest description"
+        description,
+        min(MAX_CHARS, budget - wrap_overhead("posting")),
+        "digest description",
     )
 
     return await complete(
         llm,
         SYSTEM_PROMPT,
-        wrapper.format(text),
+        wrap_untrusted("posting", text),
         JobDigest,
         max_output_tokens=OUTPUT_TOKENS,
     )

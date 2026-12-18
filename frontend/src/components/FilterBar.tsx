@@ -1,4 +1,5 @@
 import ViewToggle from "./ViewToggle";
+import { SOURCE_LABELS } from "../constants";
 
 interface Props {
     title: string;
@@ -18,18 +19,6 @@ interface Props {
     onToggleTech: (tech: string) => void;
 }
 
-const SOURCE_LABELS: Record<string, string> = {
-    ashby: "Ashby",
-    dice: "Dice",
-    greenhouse: "Greenhouse",
-    hackernews: "Hacker News",
-    lever: "Lever",
-    peraton: "Peraton",
-    remoteok: "RemoteOK",
-    workable: "Workable",
-    workday: "Workday"
-};
-
 const FilterBar = ({title, onTitleChange, source, onSourceChange, appliedOnly, onAppliedOnlyChange, openCount, appliedCount, remoteOnly, onRemoteChange, usOnly, onUsChange, allTech, selectedStack, onToggleTech}: Props) => (
     <div className="filter-bar">
         <input
@@ -37,6 +26,7 @@ const FilterBar = ({title, onTitleChange, source, onSourceChange, appliedOnly, o
             value={title}
             onChange={(e) => onTitleChange(e.target.value)}
             placeholder="Search titles..."
+            aria-label="Search titles"
             className="input"
         />
 
@@ -50,6 +40,7 @@ const FilterBar = ({title, onTitleChange, source, onSourceChange, appliedOnly, o
         <select
             value={source}
             onChange={(e) => onSourceChange(e.target.value)}
+            aria-label="Source"
             className="select"
         >
             <option value="">All Sources</option>

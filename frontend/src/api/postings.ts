@@ -1,5 +1,10 @@
 import { apiFetch } from "./client";
-import type { JobPostingCard, JobDigest, JobPostingDetail, OutreachEmail, CoverLetter, ScrapeStarted, AppliedState } from "../types";
+import type { JobPostingCard, JobDigest, JobPostingDetail, OutreachEmail, CoverLetter, AppliedState } from "../types";
+
+// Encoded so an id containing "/", "?" or "#" still names one posting.
+function postingPath(source: string, postingId: string): string {
+    return `/postings/${encodeURIComponent(source)}/${encodeURIComponent(postingId)}`;
+}
 
 export function getPostings(
     params: URLSearchParams,
@@ -12,34 +17,30 @@ export function getPosting(
     source: string,
     postingId: string
 ): Promise<JobPostingDetail> {
-    return apiFetch<JobPostingDetail>(`/postings/${source}/${postingId}`)
-}
-
-export function triggerScrape(): Promise<ScrapeStarted> {
-    return apiFetch<ScrapeStarted>("/scrape", {method: "POST"});
+    return apiFetch<JobPostingDetail>(postingPath(source, postingId))
 }
 
 export function generateDigest(source: string, postingId: string): Promise<JobDigest> {
-    return apiFetch<JobDigest>(`/postings/${source}/${postingId}/digest`, {method: "POST"});
+    return apiFetch<JobDigest>(`${postingPath(source, postingId)}/digest`, {method: "POST"});
 }
 
 export function generateOutreach(source: string, postingId: string): Promise<OutreachEmail> {
     return apiFetch<OutreachEmail>(
-        `/postings/${source}/${postingId}/outreach`,
+        `${postingPath(source, postingId)}/outreach`,
         {method: "POST"}
     );
 }
 
 export function generateCoverLetter(source: string, postingId: string): Promise<CoverLetter> {
     return apiFetch<CoverLetter>(
-        `/postings/${source}/${postingId}/cover-letter`,
+        `${postingPath(source, postingId)}/cover-letter`,
         {method: "POST"}
     );
 }
 
 export function setApplied(source: string, postingId: string, applied: boolean): Promise<AppliedState> {
     return apiFetch<AppliedState>(
-        `/postings/${source}/${postingId}/applied`,
+        `${postingPath(source, postingId)}/applied`,
         {
             method: "PUT",
             headers: {"Content-Type": "application/json"},
@@ -49,5 +50,5 @@ export function setApplied(source: string, postingId: string, applied: boolean):
 }
 
 export function dismissPosting(source: string, postingId: string): Promise<void> {
-    return apiFetch<void>(`/postings/${source}/${postingId}`, {method: "DELETE"});
+    return apiFetch<void>(postingPath(source, postingId), {method: "DELETE"});
 }

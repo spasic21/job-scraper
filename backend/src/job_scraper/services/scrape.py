@@ -105,7 +105,9 @@ async def enrich(
                     "title": extraction.title or p.title,
                     "location": extraction.location or p.location,
                     "compensation": extraction.compensation or p.compensation,
-                    "stack": extraction.stack,
+                    # Cached extractions often have an empty stack; keep the
+                    # scraper's keyword match rather than wiping it.
+                    "stack": extraction.stack or p.stack,
                     "remote": extraction.remote
                     if extraction.remote is not None
                     else p.remote,

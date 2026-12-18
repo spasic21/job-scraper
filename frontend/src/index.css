@@ -110,7 +110,7 @@ body {
 }
 
 .card-btn {
-  @apply w-full rounded-lg border border-black-300 bg-ink p-4 text-left transition-colors hover:border-black-500 focus:outline-none cursor-pointer;
+  @apply w-full rounded-lg border border-black-300 bg-ink p-4 text-left transition-colors hover:border-black-500 focus:outline-none focus-visible:border-teal focus-visible:ring-2 focus-visible:ring-teal/40 cursor-pointer;
 }
 
 /* ── Form Controls ────────────────────────────────────── */

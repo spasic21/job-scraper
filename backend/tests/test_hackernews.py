@@ -48,6 +48,12 @@ def _handler(request: httpx.Request) -> httpx.Response:
                     children=[reply],
                 ),
                 _comment(2, None),  # deleted
+                _comment(
+                    4,
+                    "Location: Lagos Remote: yes Willing to relocate: yes "
+                    "Role: Junior Product Manager Email: me@x.io",
+                ),  # job seeker
+                _comment(5, "We're hiring engineers, " + "email us. " * 10),
                 # Well past the 1000 hits the search endpoint used to stop at.
                 *(
                     _comment(i, f"Co{i} | Developer<p>Join us.")
@@ -69,9 +75,10 @@ def _fetch():
 def test_fetch_returns_every_top_level_post():
     postings = _fetch()
 
-    # 1 + 1200 posts; the deleted comment and the nested reply are skipped.
-    assert len(postings) == 1201
-    assert "3" not in {p.posting_id for p in postings}
+    # 1 + 1 + 1200 posts; the deleted comment, the nested reply and the job
+    # seeker are skipped.
+    assert len(postings) == 1202
+    assert {"3", "4"}.isdisjoint(p.posting_id for p in postings)
 
 
 def test_fetch_parses_header_and_keeps_string_ids():
@@ -82,3 +89,9 @@ def test_fetch_parses_header_and_keeps_string_ids():
     assert acme.compensation == "$150k"
     assert acme.remote is True
     assert acme.job_url == "https://news.ycombinator.com/item?id=1"
+
+
+def test_fetch_falls_back_to_author_when_header_is_body_text():
+    post = next(p for p in _fetch() if p.posting_id == "5")
+
+    assert post.company == "user5"

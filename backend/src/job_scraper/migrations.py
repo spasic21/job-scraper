@@ -125,6 +125,18 @@ def _008_posting_indexes(conn: sqlite3.Connection) -> None:
     )
 
 
+def _009_clear_hackernews_blurb_compensation(conn: sqlite3.Connection) -> None:
+    # The Hacker News header parser used to take any segment containing a
+    # currency sign as the salary, so company blurbs ("$3.5B in annual GMV...")
+    # were stored as compensation. The upsert keeps a stored value when a new
+    # scrape sends NULL, so the fixed parser can't clear them on its own. 80 is
+    # the parser's MAX_SEGMENT_CHARS, copied so this migration never changes.
+    conn.execute("""
+        UPDATE postings SET compensation = NULL
+        WHERE source = 'hackernews' AND length(compensation) > 80
+    """)
+
+
 MIGRATIONS: list[Migration] = [
     _001_initial,
     _002_applications,
@@ -134,6 +146,7 @@ MIGRATIONS: list[Migration] = [
     _006_drop_stories,
     _007_description_fetched_at,
     _008_posting_indexes,
+    _009_clear_hackernews_blurb_compensation,
 ]
 
 

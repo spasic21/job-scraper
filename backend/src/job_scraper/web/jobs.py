@@ -27,7 +27,9 @@ class ExclusiveJob[T]:
     database-backed lock instead.
     """
 
-    def __init__(self, name: str, factory: Callable[..., Coroutine[Any, Any, T]]) -> None:
+    def __init__(
+        self, name: str, factory: Callable[..., Coroutine[Any, Any, T]]
+    ) -> None:
         self.name = name
         self._factory = factory
         self._task: asyncio.Task[T] | None = None

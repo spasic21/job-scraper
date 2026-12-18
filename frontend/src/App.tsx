@@ -24,7 +24,8 @@ const App = () => {
 
   const [selected, setSelected] = useState<JobPostingCard | null>(null);
   const [detail, setDetail] = useState<JobPostingDetail | null>(null);
-  const [digestLoading, setDigestLoading] = useState(false);
+  // Key ("source:posting_id") of the posting whose digest request failed.
+  const [digestFailedFor, setDigestFailedFor] = useState<string | null>(null);
 
   const [postings, setPostings] = useState<JobPostingCard[]>([]);
   const [loading, setLoading] = useState(false);
@@ -36,6 +37,14 @@ const App = () => {
     if(NON_US.test(location) || CA_PROVINCE_CODES.test(location)) return false;
 
     return US_MARKERS.test(location) || US_STATE_CODES.test(location);
+  }
+
+  // Clear the old detail here, not in an effect, so the loading view shows
+  // right away instead of after an extra render.
+  const selectPosting = (posting: JobPostingCard | null) => {
+    setSelected(posting);
+    setDetail(null);
+    setDigestFailedFor(null);
   }
 
   const changeView = (applied: boolean) => {
@@ -68,8 +77,6 @@ const App = () => {
   }, []);
 
   useEffect(() => {
-    setDetail(null);
-
     if(!selected) return;
 
     let cancelled = false;
@@ -87,27 +94,30 @@ const App = () => {
       };
   }, [selected]);
 
+  // Generate a digest when the open posting has a description but no digest.
+  const needsDigest = !!detail && !detail.digest && !!detail.description;
+  const digestSource = needsDigest ? detail.source : null;
+  const digestPostingId = needsDigest ? detail.posting_id : null;
+  const digestKey = needsDigest ? `${digestSource}:${digestPostingId}` : null;
+  const digestLoading = digestKey !== null && digestKey !== digestFailedFor;
+
   useEffect(() => {
-    if (!detail || detail.digest || !detail.description) return;
+    if (digestSource === null || digestPostingId === null) return;
 
     let cancelled = false;
 
-    setDigestLoading(true);
-
-    generateDigest(detail.source, detail.posting_id)
+    generateDigest(digestSource, digestPostingId)
       .then((digest) => {
         if(!cancelled) setDetail((d) => (d ? {...d, digest} : d));
       })
-      .catch(() => {})
-      .finally(() => {
-        if(!cancelled) setDigestLoading(false);
+      .catch(() => {
+        if(!cancelled) setDigestFailedFor(`${digestSource}:${digestPostingId}`);
       });
 
     return () => {
       cancelled = true;
-      setDigestLoading(false);
     };
-  }, [detail?.source, detail?.posting_id]);
+  }, [digestSource, digestPostingId]);
 
   const filtered = useMemo(() => {
     const result = postings.filter((p) => {
@@ -160,7 +170,7 @@ const App = () => {
     const isSame = (p: JobPostingCard) => p.source === posting.source && p.posting_id === posting.posting_id;
 
     setPostings((ps) => ps.filter((p) => !isSame(p)));
-    setSelected(null);
+    selectPosting(null);
 
     try {
       await dismissPosting(posting.source, posting.posting_id);
@@ -176,7 +186,7 @@ const App = () => {
       <PostingDetail
         posting={detail}
         digestLoading={digestLoading}
-        onBack={() => setSelected(null)}
+        onBack={() => selectPosting(null)}
         onToggleApplied={toggleApplied}
         onDismiss={dismiss}
       />
@@ -215,7 +225,7 @@ const App = () => {
           onToggleTech={toggleTech}
         />
 
-        <PostingList postings={filtered} onSelect={setSelected} loading={loading} error={error} sort={sort} setSort={setSort} appliedOnly={appliedOnly} />
+        <PostingList postings={filtered} onSelect={selectPosting} loading={loading} error={error} sort={sort} setSort={setSort} appliedOnly={appliedOnly} />
       </div>
     </div>
   )

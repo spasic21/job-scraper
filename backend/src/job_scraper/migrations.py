@@ -114,9 +114,15 @@ def _007_description_fetched_at(conn: sqlite3.Connection) -> None:
 def _008_posting_indexes(conn: sqlite3.Connection) -> None:
     # Every scrape filters on these: close_unseen/close_stale on last_seen and
     # closed_at, the new-postings count on first_seen.
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_postings_last_seen ON postings(last_seen)")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_postings_closed_at ON postings(closed_at)")
-    conn.execute("CREATE INDEX IF NOT EXISTS idx_postings_first_seen ON postings(first_seen)")
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_postings_last_seen ON postings(last_seen)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_postings_closed_at ON postings(closed_at)"
+    )
+    conn.execute(
+        "CREATE INDEX IF NOT EXISTS idx_postings_first_seen ON postings(first_seen)"
+    )
 
 
 MIGRATIONS: list[Migration] = [

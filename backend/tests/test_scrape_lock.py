@@ -133,7 +133,9 @@ def test_background_scrape_returns_202(app, client, monkeypatch):
 
 def test_scrape_while_running_returns_409(client, monkeypatch):
     def busy(*args):
-        raise JobAlreadyRunningError("scrape", datetime(2026, 12, 17, 9, 30, tzinfo=UTC))
+        raise JobAlreadyRunningError(
+            "scrape", datetime(2026, 12, 17, 9, 30, tzinfo=UTC)
+        )
 
     monkeypatch.setattr(main, "scrape_job", SimpleNamespace(start=busy))
 
@@ -146,7 +148,12 @@ def test_scrape_while_running_returns_409(client, monkeypatch):
 
 
 def test_scrape_wait_returns_summary(client, monkeypatch):
-    summary = {"scraped": {"lever/acme": 3}, "new_postings": 1, "started": "t", "closed": 0}
+    summary = {
+        "scraped": {"lever/acme": 3},
+        "new_postings": 1,
+        "started": "t",
+        "closed": 0,
+    }
 
     async def fake_scrape(http, llm, settings):
         return summary

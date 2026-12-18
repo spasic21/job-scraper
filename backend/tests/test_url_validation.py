@@ -142,7 +142,9 @@ def test_dice_list_drops_cards_not_on_dice():
 # --- Dice redirects (#19) ---------------------------------------------------------
 
 
-def _redirecting(routes: dict[str, httpx.Response]) -> tuple[httpx.MockTransport, list[str]]:
+def _redirecting(
+    routes: dict[str, httpx.Response],
+) -> tuple[httpx.MockTransport, list[str]]:
     """Serve `routes` by URL and record every URL requested."""
     requested: list[str] = []
 
@@ -170,7 +172,9 @@ def _redirect(location: str) -> httpx.Response:
 def test_dice_follows_redirects_within_dice():
     transport, requested = _redirecting(
         {
-            "https://dice.com/job-detail/a": _redirect("https://www.dice.com/job-detail/a"),
+            "https://dice.com/job-detail/a": _redirect(
+                "https://www.dice.com/job-detail/a"
+            ),
             # Relative Location headers resolve against the current URL.
             "https://www.dice.com/job-detail/a": _redirect("/job-detail/b"),
             "https://www.dice.com/job-detail/b": httpx.Response(200, text="ok"),
@@ -183,7 +187,11 @@ def test_dice_follows_redirects_within_dice():
 
 @pytest.mark.parametrize(
     "location",
-    ["http://localhost:11434/api/tags", "http://www.dice.com/job-detail/a", "https://evil.example/"],
+    [
+        "http://localhost:11434/api/tags",
+        "http://www.dice.com/job-detail/a",
+        "https://evil.example/",
+    ],
 )
 def test_dice_does_not_follow_redirects_off_dice(location):
     transport, requested = _redirecting(

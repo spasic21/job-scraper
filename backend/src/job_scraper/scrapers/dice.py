@@ -61,6 +61,7 @@ def _job_list(page_html: str) -> dict[str, Any] | None:
 
     return job_list if isinstance(job_list, dict) else None
 
+
 def _job_posting_ld(page_html: str) -> dict[str, Any] | None:
     """Extract the schema.org JobPosting from a detail page."""
 
@@ -70,7 +71,11 @@ def _job_posting_ld(page_html: str) -> dict[str, Any] | None:
         try:
             data = json.loads(script.get_text(), strict=False)
         except json.JSONDecodeError as exception:
-            logger.warning("Invalid JSON-LD (%s): %r", exception, script.get_text()[max(0, exception.pos - 60) : exception.pos + 60])
+            logger.warning(
+                "Invalid JSON-LD (%s): %r",
+                exception,
+                script.get_text()[max(0, exception.pos - 60) : exception.pos + 60],
+            )
             continue
 
         items = data if isinstance(data, list) else data.get("@graph", [data])
@@ -80,6 +85,7 @@ def _job_posting_ld(page_html: str) -> dict[str, Any] | None:
                 return item
 
     return None
+
 
 class DiceRedirectError(httpx.HTTPError):
     """A Dice page redirected off dice.com, or redirected too many times."""
@@ -112,19 +118,30 @@ def _with_page(url: str, page: int) -> str:
 
     return urlunparse(parts._replace(query=urlencode(query)))
 
+
 class DiceScraper(BaseScraper):
     source = "dice"
-    closes_unseen = False   # "posted today" results roll over daily; close_stale handles closing
+    closes_unseen = (
+        False  # "posted today" results roll over daily; close_stale handles closing
+    )
 
-    def __init__(self, search_urls: list[str], searches: tuple[str, ...] = DEFAULT_SEARCHES):
+    def __init__(
+        self, search_urls: list[str], searches: tuple[str, ...] = DEFAULT_SEARCHES
+    ):
         for url in search_urls:
             parts = urlparse(url)
 
-            if not ALLOWED_PATH.match(parts.path) or "q" in parse_qs(parts.query, keep_blank_values=True):
-                raise ValueError(f"URL not allowed by Dice's robots.txt (no ?q= searches): {url}")
+            if not ALLOWED_PATH.match(parts.path) or "q" in parse_qs(
+                parts.query, keep_blank_values=True
+            ):
+                raise ValueError(
+                    f"URL not allowed by Dice's robots.txt (no ?q= searches): {url}"
+                )
 
         self.search_urls = search_urls
-        self.keywords = re.compile(rf"\b(?:{'|'.join(map(re.escape, searches))})\b", re.IGNORECASE)
+        self.keywords = re.compile(
+            rf"\b(?:{'|'.join(map(re.escape, searches))})\b", re.IGNORECASE
+        )
 
     async def _get_page(self, client: httpx.AsyncClient, url: str) -> httpx.Response:
         # Redirects are followed by hand so each target gets the same dice.com
@@ -134,7 +151,13 @@ class DiceScraper(BaseScraper):
                 # Slower backoff than the API scrapers: these are HTML pages on
                 # a site that blocks aggressive clients.
                 return await request_with_retry(
-                    client, "GET", url, headers=HEADERS, follow_redirects=False, min_wait=5, max_wait=60
+                    client,
+                    "GET",
+                    url,
+                    headers=HEADERS,
+                    follow_redirects=False,
+                    min_wait=5,
+                    max_wait=60,
                 )
             except httpx.HTTPStatusError as e:
                 # raise_for_status raises on 3xx too (not retried).
@@ -146,19 +169,28 @@ class DiceScraper(BaseScraper):
                 target = str(e.response.url.join(location))
 
                 if not _is_dice_url(target):
-                    raise DiceRedirectError(f"{url} redirects off dice.com to {target!r}") from None
+                    raise DiceRedirectError(
+                        f"{url} redirects off dice.com to {target!r}"
+                    ) from None
 
                 url = target
 
         raise DiceRedirectError(f"More than {MAX_REDIRECTS} redirects, last to {url}")
 
-    async def _search_page(self, client: httpx.AsyncClient, url: str, page: int) -> dict[str, Any] | None:
+    async def _search_page(
+        self, client: httpx.AsyncClient, url: str, page: int
+    ) -> dict[str, Any] | None:
         response = await self._get_page(client, _with_page(url, page))
         job_list = _job_list(response.text)
 
         if job_list is None:
-            logger.warning("%s: no jobList on %s page %d (page layout changed?)", self.label, url, page)
-        
+            logger.warning(
+                "%s: no jobList on %s page %d (page layout changed?)",
+                self.label,
+                url,
+                page,
+            )
+
         return job_list
 
     async def _detail(self, client: httpx.AsyncClient, url: str) -> dict[str, Any]:
@@ -166,7 +198,12 @@ class DiceScraper(BaseScraper):
         ld = _job_posting_ld(response.text)
 
         if ld is None:
-            logger.warning("%s: no JobPosting JSON-LD on %s (%d chars)", self.label, url, len(response.text))
+            logger.warning(
+                "%s: no JobPosting JSON-LD on %s (%d chars)",
+                self.label,
+                url,
+                len(response.text),
+            )
 
         return ld or {}
 
@@ -201,9 +238,11 @@ class DiceScraper(BaseScraper):
                         )
                         continue
 
-                    if self.keywords.search(f"{card['title']} {card.get('summary', '')}"):
+                    if self.keywords.search(
+                        f"{card['title']} {card.get('summary', '')}"
+                    ):
                         cards.setdefault(card["guid"], card)
-                
+
                 if page >= job_list["meta"].get("pageCount", 0):
                     break
 
@@ -213,12 +252,18 @@ class DiceScraper(BaseScraper):
         cards = await self._list(client)
         semaphore = asyncio.Semaphore(DETAIL_CONCURRENCY)
         details = await asyncio.gather(
-            *(self._detail_or_empty(client, card["detailsPageUrl"], semaphore) for card in cards)
+            *(
+                self._detail_or_empty(client, card["detailsPageUrl"], semaphore)
+                for card in cards
+            )
         )
 
         logger.info("%s: %d matching postings", self.label, len(cards))
 
-        return [self._to_posting(card, detail) for card, detail in zip(cards, details, strict=True)]
+        return [
+            self._to_posting(card, detail)
+            for card, detail in zip(cards, details, strict=True)
+        ]
 
     def _to_posting(self, card: dict[str, Any], detail: dict[str, Any]) -> JobPosting:
         description = clean_description(detail.get("description"))
@@ -234,12 +279,12 @@ class DiceScraper(BaseScraper):
             company=card["companyName"],
             title=card["title"],
             job_url=card["detailsPageUrl"],
-            apply_url=None,     # robots.txt disallows /apply-redirect
+            apply_url=None,  # robots.txt disallows /apply-redirect
             location=f"Remote ({location})" if remote else location,
-            remote = remote,
+            remote=remote,
             workplace_type=", ".join(card.get("workplaceTypes") or []) or None,
             compensation=None if salary in ("", "Depends on Experience") else salary,
             stack=stack,
             description=description,
-            posted_at=posted_at
+            posted_at=posted_at,
         )

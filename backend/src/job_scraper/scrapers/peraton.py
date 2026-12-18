@@ -40,7 +40,13 @@ class PeratonScraper(BaseScraper):
         }
 
         response = await request_with_retry(
-            client, "POST", self.url, json=body, headers=self.headers, min_wait=2, max_wait=20
+            client,
+            "POST",
+            self.url,
+            json=body,
+            headers=self.headers,
+            min_wait=2,
+            max_wait=20,
         )
         result = response.json()["results"][0]
 
@@ -53,7 +59,7 @@ class PeratonScraper(BaseScraper):
     async def fetch(self, client: httpx.AsyncClient) -> list[JobPosting]:
         docs: list[dict[str, Any]] = []
         page = 1
-        
+
         while True:
             result = await self._search(client, page)
             docs.extend(hit["document"] for hit in result["hits"])
@@ -61,7 +67,7 @@ class PeratonScraper(BaseScraper):
             if page * PER_PAGE >= result["found"]:
                 break
 
-            page += 1    
+            page += 1
 
         logger.info("peraton: %d postings", len(docs))
 

@@ -137,7 +137,7 @@ def to_utc_iso(value: str | float | None) -> str | None:
                 dt = dt.replace(tzinfo=UTC)
 
         return dt.astimezone(UTC).isoformat()
-    except (ValueError, OverflowError, OSError):
+    except ValueError, OverflowError, OSError:
         return None
 
 

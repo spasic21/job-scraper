@@ -2,7 +2,9 @@ from job_scraper.scrapers.workable import _description_html
 
 
 def test_description_html_keeps_main_description():
-    assert _description_html({"description": "<p>Build APIs</p>"}) == "<p>Build APIs</p>"
+    assert (
+        _description_html({"description": "<p>Build APIs</p>"}) == "<p>Build APIs</p>"
+    )
 
 
 def test_description_html_combines_sections_in_order():

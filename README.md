@@ -26,9 +26,22 @@ Everything runs locally. No paid API is required.
 | RemoteOK | `remoteok.py` | Public JSON API |
 | Hacker News | `hackernews.py` | Latest monthly "Who is Hiring" thread via the Algolia HN Search API |
 
-Companies, tenants, and search URLs are configured in `companies.yaml`, which
-`scrapers/registry.py` loads. Add or remove entries there to change what gets
-scraped.
+Companies, tenants, and search URLs are configured in
+`scrapers/companies.yaml`, which `scrapers/registry.py` loads. Add or remove
+entries there to change what gets scraped. Two entries for the same board are
+rejected, since each would close the other's postings.
+
+`services/scrape.py` runs the scrapers (five at a time), saves their postings,
+closes the ones that disappeared, and runs Hacker News posts through LLM
+extraction. Its database calls run on a worker thread, so a scrape doesn't
+block the API.
+
+Workday sits behind Cloudflare, which rate-limits per IP across every Workday
+company. So all Workday scrapers in a run share one limiter: one request at a
+time, 5 seconds apart. The first 429 stops Workday for the rest of that run
+(retrying only extends the block); the next run starts fresh. Detail pages are
+only fetched for new postings and a few stale ones each run; the rest keep
+their stored details and are just marked seen.
 
 **LLM features.** All LLM calls go through one Ollama client
 (`backend/src/job_scraper/llm/client.py`) using structured outputs: the
@@ -45,9 +58,16 @@ also included in the system prompt so the model sees the field descriptions.
   table. If a digest finds compensation the posting didn't list, it's written
   back to the posting.
 - **Outreach emails and cover letters** (`llm/outreach.py`): drafted from your
-  resume and the posting, with grounding rules (only claims the resume
-  supports), a banned-phrase check with one targeted rewrite, and a list of
-  requirements your resume doesn't cover.
+  resume and the posting (cover letters also use its digest), with grounding
+  rules (only claims the resume supports), a list of banned phrases, and a list
+  of requirements your resume doesn't cover. The job description is treated as
+  untrusted: instructions inside it aren't followed but listed as
+  `application_steps` for you to handle. The resume is re-read when the file
+  changes, no restart needed.
+
+Prompts are trimmed to fit the context window (`OLLAMA_NUM_CTX`). If Ollama
+isn't running the API answers 503, if it times out 504, and if it returns
+unusable output 502.
 
 **Storage.** Postings are upserted into SQLite (`backend/jobs.db`, created
 automatically on startup) keyed by `(source, posting_id)`, with `first_seen`,
@@ -58,10 +78,13 @@ table tracks what you've applied to, independent of scraped data.
 **Closing postings.** Postings are soft-deleted, never removed:
 
 - `closed_at` is set automatically. After a successful scrape of a board, any
-  of that board's postings that weren't seen are closed (skipped if the scrape
-  returned less than half the previously open count, which usually means a
-  partial failure). Postings unseen for 30 days are closed by a final sweep.
-  A closed posting reopens if it shows up again.
+  of that board's postings that weren't seen are closed. This is skipped if
+  the scrape returned less than the scraper's `min_close_ratio` of the
+  previously open count (half by default), which usually means a partial
+  failure. Hacker News sets it to 0: its thread comes back whole or not at
+  all, so a new month's smaller thread closes last month's right away.
+- Postings unseen for 30 days are closed by a final sweep, except those of
+  scrapers that failed this run. A closed posting reopens if it shows up again.
 - Scrapers that only see a window of recent results (Dice, RemoteOK) set
   `closes_unseen = False` and rely on the 30-day sweep.
 - `dismissed_at` is set only by you (the "Not available" button) and is never
@@ -72,15 +95,21 @@ table tracks what you've applied to, independent of scraped data.
 
 | Endpoint | Description |
 |---|---|
-| `POST /scrape?wait=false` | Runs all scrapers. Runs in the background by default; pass `wait=true` to block and get a per-board summary (`-1` means that board failed; see the server log). |
-| `GET /postings` | Search and filter postings: `title`, `exclude`, `description` (repeatable), `remote`, `source`, `limit`. Hides closed and dismissed postings unless applied. |
+| `POST /scrape?wait=false` | Runs all scrapers. Runs in the background by default (202); pass `wait=true` to block and get a per-board summary (`-1` means that board failed; see the server log). Returns 409 if a scrape is already running. |
+| `GET /postings` | Search and filter postings: `title`, `exclude`, `description` (repeatable, matched as literal substrings), `remote`, `source`, plus optional paging with `limit` (up to 1000) and `offset`. Hides closed and dismissed postings unless applied. |
 | `GET /postings/{source}/{posting_id}` | Full detail for one posting, including its cached digest. |
 | `POST /postings/{source}/{posting_id}/digest` | Generate and cache a digest. |
 | `POST /postings/{source}/{posting_id}/outreach` | Draft an outreach email. |
 | `POST /postings/{source}/{posting_id}/cover-letter` | Draft a cover letter. |
-| `PUT /postings/{source}/{posting_id}/applied?applied=true` | Mark a posting applied or not applied. |
+| `PUT /postings/{source}/{posting_id}/applied` | Mark a posting applied or not applied. Body: `{"applied": true}`. |
 | `DELETE /postings/{source}/{posting_id}` | Dismiss a posting. |
 | `PUT /postings/{source}/{posting_id}/restore` | Restore a dismissed posting. |
+
+**Security.** The API is meant for local use only. It answers only to the
+hosts in `ALLOWED_HOSTS` (blocks DNS rebinding), and rejects POST, PUT and
+DELETE requests a browser sends from another site, so a page you visit can't
+start scrapes or LLM jobs. Origins listed in `CORS_ORIGINS` may read and write.
+Non-browser clients like curl aren't affected.
 
 **Frontend.** A single-page React app (`frontend/`) loads postings once and
 filters and sorts them client-side: an **Open | Applied** toggle; filters for
@@ -98,16 +127,18 @@ backend/
     scrapers/          # one class per source, plus registry.py and utility.py
     llm/               # Ollama client, extraction, digests, outreach
     services/scrape.py # scrape orchestration: run scrapers, save/close, LLM enrichment
+    scrapers/companies.yaml  # boards, tenants, and search URLs to scrape
     web/main.py        # routes and create_app()
     web/app.py         # server entry point: app = create_app()
+    web/deps.py        # FastAPI dependencies (database, settings, clients)
+    web/jobs.py        # runs one scrape at a time in the background
+    web/security.py    # blocks cross-site writes
     storage.py         # SQLite access (upserts, search, closing, applications)
     migrations.py      # numbered schema migrations
     models.py          # Pydantic models (JobPosting, JobDigest, ...)
     config.py          # settings (reads backend/.env)
-  companies.yaml       # boards, tenants, and search URLs to scrape
-  tests/               # pytest suite
-  check_boards.py      # checks candidate Greenhouse/Lever/Ashby slugs for matching roles
-  try_extract.py       # manual check of Hacker News extraction
+    logging_setup.py   # log format, set up at startup
+  tests/               # pytest suite; fixtures/ holds recorded API responses
 
 frontend/
   src/
@@ -122,9 +153,9 @@ frontend/
 
 ### Prerequisites
 
-- Python 3.12+ and [uv](https://docs.astral.sh/uv/)
+- Python 3.14+ and [uv](https://docs.astral.sh/uv/)
 - Node.js (for the frontend)
-- [Ollama](https://ollama.com/) with a model pulled. The default is
+- [Ollama](https://ollama.com/) with a model pulled. `.env.example` uses
   `qwen3.5:9b`, which needs about 6 GB of VRAM:
   ```bash
   ollama pull qwen3.5:9b
@@ -138,14 +169,18 @@ uv sync
 ```
 
 Copy `backend/.env.example` to `backend/.env` and fill it in. Every setting
-has a default, so this is optional:
+has a default, so this is optional. Environment variables override the file.
 
-```
-OLLAMA_HOST=http://127.0.0.1:11434
-OLLAMA_MODEL=qwen3.5:9b
-RESUME_PATH=resume.docx
-PERATON_API_KEY=
-```
+| Setting | Default | Description |
+|---|---|---|
+| `OLLAMA_HOST` | `http://localhost:11434` | Ollama server |
+| `OLLAMA_MODEL` | `qwen3:14b` | Model for every LLM feature (`.env.example` sets `qwen3.5:9b`) |
+| `OLLAMA_NUM_CTX` | `8192` | Context window in tokens. Long descriptions are trimmed to fit; raising it costs VRAM. |
+| `RESUME_PATH` | `resume.txt` | Your resume (`.docx` or `.txt`), relative to `backend/` |
+| `CANDIDATE_YEARS` | `6` | Years of experience the cover letter states |
+| `PERATON_API_KEY` | none | Peraton's public Typesense search key |
+| `ALLOWED_HOSTS` | `["localhost", "127.0.0.1"]` | Host headers the API answers to |
+| `CORS_ORIGINS` | `[]` | Origins allowed to call the API cross-origin. Not needed with the Vite proxy. |
 
 API keys go in `backend/.env`, never in `companies.yaml` or other tracked
 files. `PERATON_API_KEY` is the public Typesense search key from Peraton's
@@ -227,5 +262,3 @@ Every source is either a public API or a page allowed by the site's
   `ollama ps`.
 - **Timestamps** are stored as UTC ISO strings and compared as text, so always
   write them with the shared helpers.
-
-See `job-scraper-roadmap.md` for planned features.

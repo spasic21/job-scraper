@@ -13,7 +13,11 @@ from job_scraper.scrapers.lever import LeverScraper
 from job_scraper.scrapers.peraton import PeratonScraper
 from job_scraper.scrapers.remoteok import RemoteOkScraper
 from job_scraper.scrapers.workable import WorkableScraper
-from job_scraper.scrapers.workday import WorkdayScraper, parse_workday_url
+from job_scraper.scrapers.workday import (
+    WorkdayLimiter,
+    WorkdayScraper,
+    parse_workday_url,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -46,11 +50,15 @@ def get_scrapers(settings: Settings | None = None) -> list[Scraper]:
             WorkableScraper(entry["id"], entry["company"], entry.get("filters"))
         )
 
+    # One limiter for every Workday scraper (Workday's limit is per IP), new on
+    # each call: run_scrape calls this once per run, so a 429 lasts one run.
+    workday_limiter = WorkdayLimiter()
+
     for url in config.get("workday", []):
         workday_url = parse_workday_url(url)
 
         if workday_url:
-            scrapers.append(WorkdayScraper(workday_url))
+            scrapers.append(WorkdayScraper(workday_url, workday_limiter))
         else:
             logger.warning("Not a Workday Careers URL: %s", url)
 

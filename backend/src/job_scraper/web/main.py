@@ -299,7 +299,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             allow_headers=["Content-Type"],
         )
 
-    app.add_middleware(BlockCrossSiteWritesMiddleware)
+    app.add_middleware(
+        BlockCrossSiteWritesMiddleware, allowed_origins=settings.cors_origins
+    )
     app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
 
     return app

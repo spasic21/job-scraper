@@ -71,3 +71,41 @@ def test_cors_origins_come_from_the_settings_given(conn):
 
     assert allowed.headers["access-control-allow-origin"] == origin
     assert "access-control-allow-origin" not in other.headers
+
+
+@pytest.mark.parametrize("site", ["cross-site", "same-site"])
+def test_cross_site_write_from_a_cors_origin_is_allowed(conn, posting, site):
+    # #25: CORS_ORIGINS lets a page on another origin call the API, writes included.
+    origin = "http://localhost:5173"
+    app = create_app(Settings(_env_file=None, cors_origins=[origin]))
+    app.dependency_overrides[get_db] = lambda: conn
+    client = TestClient(app, base_url="http://localhost")
+    storage.save_postings(conn, [posting])
+
+    def dismiss(from_origin):
+        return client.delete(
+            "/postings/ashby/test-1",
+            headers={"Sec-Fetch-Site": site, "Origin": from_origin},
+        )
+
+    blocked = dismiss("https://evil.example")
+    assert blocked.status_code == 403
+    assert storage.search_postings(conn)  # not dismissed
+
+    allowed = dismiss(origin)
+    assert allowed.status_code == 204
+    assert allowed.headers["access-control-allow-origin"] == origin
+
+
+def test_wildcard_cors_origin_does_not_allow_cross_site_writes(conn, posting):
+    app = create_app(Settings(_env_file=None, cors_origins=["*"]))
+    app.dependency_overrides[get_db] = lambda: conn
+    client = TestClient(app, base_url="http://localhost")
+    storage.save_postings(conn, [posting])
+
+    res = client.delete(
+        "/postings/ashby/test-1",
+        headers={"Sec-Fetch-Site": "cross-site", "Origin": "https://evil.example"},
+    )
+
+    assert res.status_code == 403

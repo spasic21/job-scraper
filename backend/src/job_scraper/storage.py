@@ -1,6 +1,7 @@
 import json
 import logging
 import sqlite3
+from collections.abc import Collection
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -39,6 +40,21 @@ ON CONFLICT(source, posting_id) DO UPDATE SET
     remote          = excluded.remote,
     workplace_type  = excluded.workplace_type,
     posted_at       = COALESCE(excluded.posted_at, postings.posted_at),
+    last_seen       = excluded.last_seen,
+    closed_at       = NULL
+"""
+
+# For postings built from a listing alone. A new one is inserted as is; a stored
+# one keeps its details and is only marked seen (and reopened).
+POSTINGS_SEEN_UPSERT = """
+INSERT INTO postings (
+    posting_id, source, company, title, job_url, apply_url,
+    description, compensation, location, stack, remote, workplace_type,
+    posted_at, description_fetched_at, first_seen, last_seen
+)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT(source, posting_id) DO UPDATE SET
+    title           = excluded.title,
     last_seen       = excluded.last_seen,
     closed_at       = NULL
 """
@@ -270,11 +286,19 @@ def get_connection(path: str | Path = DB_PATH) -> sqlite3.Connection:
     return conn
 
 
-def save_postings(conn: sqlite3.Connection, postings: list[JobPosting]) -> None:
+def save_postings(
+    conn: sqlite3.Connection,
+    postings: list[JobPosting],
+    listing_only: Collection[str] = frozenset(),
+) -> None:
+    """Upsert `postings`. Those whose posting_id is in `listing_only` were built
+    without their detail page, so a stored row keeps everything but its title
+    and is only marked seen."""
+
     timestamp = now()
 
-    rows = [
-        (
+    def row(posting: JobPosting) -> tuple:
+        return (
             posting.posting_id,
             posting.source,
             posting.company,
@@ -292,11 +316,13 @@ def save_postings(conn: sqlite3.Connection, postings: list[JobPosting]) -> None:
             timestamp,
             timestamp,
         )
-        for posting in postings
-    ]
+
+    full = [row(p) for p in postings if p.posting_id not in listing_only]
+    seen = [row(p) for p in postings if p.posting_id in listing_only]
 
     with conn:
-        conn.executemany(POSTINGS_UPSERT, rows)
+        conn.executemany(POSTINGS_UPSERT, full)
+        conn.executemany(POSTINGS_SEEN_UPSERT, seen)
 
 
 def count_new_since(conn: sqlite3.Connection, timestamp: str) -> int:

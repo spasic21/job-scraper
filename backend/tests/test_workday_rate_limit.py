@@ -9,10 +9,12 @@ import httpx
 import pytest
 
 from job_scraper import storage
+from job_scraper.config import Settings
 from job_scraper.models import JobPosting
-from job_scraper.scrapers import workday
+from job_scraper.scrapers import registry, workday
 from job_scraper.scrapers.base import BaseScraper
 from job_scraper.scrapers.workday import (
+    WorkdayLimiter,
     WorkdayRateLimitedError,
     WorkdayScraper,
     parse_workday_url,
@@ -25,20 +27,23 @@ def _no_delay(monkeypatch):
     monkeypatch.setattr(workday, "REQUEST_DELAY", 0)
 
 
-def _scraper(tenant: str = "acme") -> WorkdayScraper:
+def _scraper(tenant: str = "acme", limiter: WorkdayLimiter | None = None):
     config = parse_workday_url(
         f"https://{tenant}.wd1.myworkdayjobs.com/careers?q=python"
     )
     assert config is not None
-    return WorkdayScraper(config)
+    return WorkdayScraper(config, limiter)
 
 
 class FakeWorkday:
     """Serves 3 listings per search; answers 429 to the request numbers in
     `rate_limit_on` (1-based). Records every request."""
 
-    def __init__(self, rate_limit_on: set[int] = frozenset()):
+    def __init__(
+        self, rate_limit_on: set[int] = frozenset(), detail: dict | None = None
+    ):
         self.rate_limit_on = rate_limit_on
+        self.detail = detail or {"jobDescription": "<p>Python role</p>"}
         self.requests: list[str] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
@@ -55,15 +60,17 @@ class FakeWorkday:
                 json={
                     "total": 3,
                     "jobPostings": [
-                        {"title": f"Dev {i}", "externalPath": f"/job/{tenant}-{i}"}
+                        {
+                            "title": f"Dev {i}",
+                            "externalPath": f"/job/{tenant}-{i}",
+                            "locationsText": "2 Locations",
+                        }
                         for i in range(3)
                     ],
                 },
             )
 
-        return httpx.Response(
-            200, json={"jobPostingInfo": {"jobDescription": "<p>Python role</p>"}}
-        )
+        return httpx.Response(200, json={"jobPostingInfo": self.detail})
 
 
 def _run(fake: FakeWorkday, *scrapers: WorkdayScraper):
@@ -97,21 +104,26 @@ def test_known_postings_skip_the_detail_request():
         "POST /wday/cxs/acme/careers/jobs",
         "GET /wday/cxs/acme/careers/job/acme-1",
     ]
-    # Skipped ones come back without a description; save_postings keeps the stored one.
+    # Skipped ones come back without a description and are marked listing-only,
+    # so save_postings keeps their stored details.
     assert {p.posting_id: p.description for p in postings} == {
         "acme_acme-0": None,
         "acme_acme-1": "Python role",
         "acme_acme-2": None,
     }
+    assert scraper.listing_only_ids == {"acme_acme-0", "acme_acme-2"}
 
 
 def test_429_on_detail_stops_further_requests_but_keeps_listing():
     fake = FakeWorkday(rate_limit_on={2})  # first detail request
-    [postings] = _run(fake, _scraper())
 
     # The listing is complete, so all 3 postings come back, without details.
+    scraper = _scraper()
+    [postings] = _run(fake, scraper)
+
     assert len(postings) == 3
     assert all(p.description is None for p in postings)
+    assert scraper.listing_only_ids == {p.posting_id for p in postings}
     # One search, one rate-limited detail, nothing after: no retries.
     assert len(fake.requests) == 2
 
@@ -126,22 +138,49 @@ def test_429_on_search_fails_the_scraper_without_retrying():
 
 def test_429_stops_every_workday_scraper_in_the_run():
     # The limit is per IP across all Workday companies, so after one 429 the
-    # other companies don't even try.
+    # other companies sharing the run's limiter don't even try.
     fake = FakeWorkday(rate_limit_on={1})
-    first, second = _run(fake, _scraper("acme"), _scraper("globex"))
+    limiter = WorkdayLimiter()
+    first, second = _run(fake, _scraper("acme", limiter), _scraper("globex", limiter))
 
     assert isinstance(first, WorkdayRateLimitedError)
     assert isinstance(second, WorkdayRateLimitedError)
     assert len(fake.requests) == 1
 
 
-def test_rate_limit_resets_on_the_next_run():
-    _run(FakeWorkday(rate_limit_on={1}), _scraper())
+def test_rate_limit_resets_on_the_next_run_on_the_same_loop(tmp_path, monkeypatch):
+    # The server runs every scrape on one event loop, so the reset must not
+    # depend on a new loop (#23). Each run gets its scrapers from get_scrapers.
+    config = tmp_path / "companies.yaml"
+    config.write_text(
+        "workday:\n"
+        "  - https://acme.wd1.myworkdayjobs.com/careers?q=python\n"
+        "  - https://globex.wd1.myworkdayjobs.com/careers?q=python\n"
+    )
+    monkeypatch.setattr(registry, "CONFIG_PATH", config)
 
-    fake = FakeWorkday()
-    [postings] = _run(fake, _scraper())
+    def workday_scrapers():
+        scrapers = registry.get_scrapers(Settings(_env_file=None))
+        return [s for s in scrapers if isinstance(s, WorkdayScraper)]
 
-    assert len(postings) == 3
+    fake = FakeWorkday(rate_limit_on={1})
+
+    async def go():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(fake.handler)) as c:
+            runs = []
+            for _ in range(2):
+                runs.append(
+                    await asyncio.gather(
+                        *(s.fetch(c) for s in workday_scrapers()),
+                        return_exceptions=True,
+                    )
+                )
+            return runs
+
+    first, second = asyncio.run(go())
+
+    assert all(isinstance(r, WorkdayRateLimitedError) for r in first)
+    assert [len(r) for r in second] == [3, 3]
 
 
 # --- storage ----------------------------------------------------------------------
@@ -185,6 +224,70 @@ def test_ids_with_description(conn):
 
     assert storage.ids_with_description(conn, "workday", "acme") == {"acme_1"}
     assert storage.ids_with_description(conn, "workday", None) == {"acme_1", "globex_1"}
+
+
+def test_listing_only_postings_keep_their_stored_details(conn):
+    # #24: a posting skipped through known_ids (or whose detail failed) is
+    # built from the listing alone and mustn't overwrite what its detail page gave.
+    fake = FakeWorkday(
+        detail={
+            "jobDescription": "<p>Python and React</p>",
+            "location": "US, Remote",
+            "remoteType": "Fully Remote",
+            "externalUrl": "https://acme.wd1.myworkdayjobs.com/careers/job/acme-0",
+        }
+    )
+
+    def scrape(known_ids=frozenset()):
+        scraper = _scraper()
+        scraper.known_ids = known_ids
+        [postings] = _run(fake, scraper)
+        storage.save_postings(conn, postings, scraper.listing_only_ids)
+
+    def stored():
+        return {
+            r["posting_id"]: dict(r)
+            for r in conn.execute(
+                "SELECT posting_id, title, stack, location, remote, workplace_type, "
+                "apply_url, description, last_seen, closed_at FROM postings"
+            )
+        }
+
+    scrape()
+    before = stored()
+    assert before["acme_acme-0"]["remote"] == 1
+    assert json.loads(before["acme_acme-0"]["stack"])  # found Python/React
+
+    conn.execute("UPDATE postings SET closed_at = 'x', last_seen = '2000-01-01'")
+    conn.commit()
+    scrape(known_ids=frozenset(before))
+
+    after = stored()
+    detail_fields = (
+        "title",
+        "stack",
+        "location",
+        "remote",
+        "workplace_type",
+        "apply_url",
+        "description",
+    )
+    for posting_id, row in after.items():
+        assert {f: row[f] for f in detail_fields} == {
+            f: before[posting_id][f] for f in detail_fields
+        }
+        assert row["closed_at"] is None
+        assert row["last_seen"] > "2000-01-01"
+
+
+def test_listing_only_posting_is_inserted_when_new(conn):
+    # A new posting whose detail request failed is still saved from its listing.
+    storage.save_postings(
+        conn, [_posting(location="Somewhere")], listing_only={"acme_1"}
+    )
+
+    row = conn.execute("SELECT title, location FROM postings").fetchone()
+    assert dict(row) == {"title": "Dev", "location": "Somewhere"}
 
 
 # --- description refresh (#20) ------------------------------------------------------

@@ -62,6 +62,9 @@ HEADERS = {"User-Agent": "Mozilla/5.0", "Content-Type": "application/json"}
 
 class HackernewsScraper(BaseScraper):
     source = "hackernews"
+    # The items endpoint returns the whole thread or fails, never part of it.
+    # A smaller result is a new month's thread, so close last month's at once.
+    min_close_ratio = 0.0
 
     async def _get_story_id(self, client: httpx.AsyncClient) -> str:
         data = await get_json(client, LATEST_THREAD_URL, headers=HEADERS, timeout=10)

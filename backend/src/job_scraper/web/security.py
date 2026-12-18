@@ -1,3 +1,5 @@
+from collections.abc import Iterable
+
 from starlette.responses import PlainTextResponse
 from starlette.types import ASGIApp, Receive, Scope, Send
 
@@ -14,17 +16,28 @@ class BlockCrossSiteWritesMiddleware:
     (no CORS preflight) at the local API: start scrapes or LLM jobs. Browsers
     always set Sec-Fetch-Site. Non-browser clients like curl don't, so a request
     without the header is allowed.
+
+    A write from another site is let through only if its Origin header is one
+    of `allowed_origins` (CORS_ORIGINS), matched exactly like CORSMiddleware
+    does. "*" is not a wildcard here: it would let every site write again.
     """
 
-    def __init__(self, app: ASGIApp) -> None:
+    def __init__(self, app: ASGIApp, allowed_origins: Iterable[str] = ()) -> None:
         self.app = app
+        self.allowed_origins = frozenset(allowed_origins) - {"*"}
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http" and scope["method"] not in SAFE_METHODS:
             headers = dict(scope["headers"])
             site = headers.get(b"sec-fetch-site", b"").decode("latin-1").lower()
 
-            if site and site not in ALLOWED_FETCH_SITES:
+            origin = headers.get(b"origin", b"").decode("latin-1")
+
+            if (
+                site
+                and site not in ALLOWED_FETCH_SITES
+                and origin not in self.allowed_origins
+            ):
                 response = PlainTextResponse("Cross-site request blocked", 403)
                 await response(scope, receive, send)
                 return

@@ -4,7 +4,11 @@ import json
 import httpx
 
 from job_scraper.scrapers import workday
-from job_scraper.scrapers.workday import WorkdayScraper, parse_workday_url
+from job_scraper.scrapers.workday import (
+    WorkdayLimiter,
+    WorkdayScraper,
+    parse_workday_url,
+)
 
 JOBS_PER_SEARCH = 4
 
@@ -41,26 +45,28 @@ class _Tracker:
             self.in_flight -= 1
 
 
-def _scraper(tenant: str) -> WorkdayScraper:
+def _scraper(tenant: str, limiter: WorkdayLimiter) -> WorkdayScraper:
     config = parse_workday_url(f"https://{tenant}.wd1.myworkdayjobs.com/en-US/careers")
     assert config is not None
-    return WorkdayScraper(config)
+    return WorkdayScraper(config, limiter)
 
 
 async def _run_two_tenants(tracker: _Tracker):
     async with httpx.AsyncClient(
         transport=httpx.MockTransport(tracker.handler)
     ) as client:
+        limiter = WorkdayLimiter()
         return await asyncio.gather(
-            _scraper("acme").fetch(client), _scraper("globex").fetch(client)
+            _scraper("acme", limiter).fetch(client),
+            _scraper("globex", limiter).fetch(client),
         )
 
 
 def test_concurrency_limit_is_shared_and_works_across_event_loops(monkeypatch):
     monkeypatch.setattr(workday, "REQUEST_DELAY", 0)
 
-    # Two separate event loops. The old import-time semaphore raised
-    # "is bound to a different event loop" on the second one.
+    # Two separate event loops: a limiter is made per run, so it never
+    # outlives its loop ("is bound to a different event loop").
     for _ in range(2):
         tracker = _Tracker()
         acme, globex = asyncio.run(_run_two_tenants(tracker))

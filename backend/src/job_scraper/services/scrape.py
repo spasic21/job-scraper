@@ -147,12 +147,12 @@ async def run_scrape(
                     storage.count_open, scraper.source, company
                 )
 
-                await db.run(storage.save_postings, postings)
+                await db.run(storage.save_postings, postings, scraper.listing_only_ids)
 
                 if (
                     scraper.closes_unseen
                     and postings
-                    and len(postings) >= previously_open * 0.5
+                    and len(postings) >= previously_open * scraper.min_close_ratio
                 ):
                     closed = await db.run(
                         storage.close_unseen, scraper.source, company, started

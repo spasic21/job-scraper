@@ -24,10 +24,19 @@ class Scraper(Protocol):
     # False when a run doesn't see every open posting (e.g. Dice's "posted
     # today" results), so missing postings mustn't be closed.
     closes_unseen: bool
+    # run_scrape closes unseen postings only if a run returned at least this
+    # share of the postings open before it, so a partial scrape (e.g. a page
+    # that failed quietly) doesn't close the rest. 0 for scrapers that return
+    # everything or raise, so a smaller result is real.
+    min_close_ratio: float
     # True if run_scrape should set known_ids before fetch().
     wants_known_ids: bool
     # posting_ids that already have a recent stored description.
     known_ids: frozenset[str]
+    # Set by fetch(): posting_ids built from a listing alone (detail page
+    # skipped or failed). run_scrape saves them without overwriting the stored
+    # details, only marking them seen.
+    listing_only_ids: frozenset[str]
 
     @property
     def label(self) -> str: ...
@@ -42,8 +51,10 @@ class BaseScraper:
     source: ClassVar[str]
     company: str | None = None
     closes_unseen: bool = True
+    min_close_ratio: float = 0.5
     wants_known_ids: ClassVar[bool] = False
     known_ids: frozenset[str] = frozenset()
+    listing_only_ids: frozenset[str] = frozenset()
 
     @property
     def label(self) -> str:

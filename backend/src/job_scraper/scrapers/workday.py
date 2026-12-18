@@ -1,7 +1,6 @@
 import asyncio
 import logging
 import re
-import weakref
 from dataclasses import dataclass, field
 from urllib.parse import parse_qs, urlparse
 
@@ -44,60 +43,45 @@ class WorkdayRateLimitedError(Exception):
     """Workday answered 429. Not retried: retrying only extends the block."""
 
 
-@dataclass
-class _LoopState:
-    semaphore: asyncio.Semaphore
-    # Set on the first 429; every later Workday request in this run is skipped.
-    rate_limited: bool = False
+class WorkdayLimiter:
+    """The concurrency limit, pacing and 429 stop shared by the Workday scrapers
+    of one scrape run. get_scrapers() makes a new one per call, so a 429 stops
+    Workday for the rest of that run only."""
 
+    def __init__(self) -> None:
+        # Created outside a running loop is fine: asyncio primitives bind to the
+        # loop that first waits on them, and a limiter lives for one run.
+        self._semaphore = asyncio.Semaphore(WORKDAY_CONCURRENCY)
+        # Set on the first 429; every later request through this limiter is skipped.
+        self.rate_limited = False
 
-# Asyncio primitives belong to the event loop that first waits on them, so one
-# created at import time breaks under a second loop (tests, repeated
-# asyncio.run). Keep one state per loop, shared by every Workday scraper in it.
-_states: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, _LoopState] = (
-    weakref.WeakKeyDictionary()
-)
+    async def request(
+        self, client: httpx.AsyncClient, method: str, url: str, **kwargs
+    ) -> httpx.Response:
+        """Send one Workday request within the shared limit and pace."""
 
+        async with self._semaphore:
+            if self.rate_limited:
+                raise WorkdayRateLimitedError("skipped: Workday rate-limited this run")
 
-def _state() -> _LoopState:
-    loop = asyncio.get_running_loop()
-    state = _states.get(loop)
+            response = await client.request(
+                method, url, headers=HEADERS, timeout=20, **kwargs
+            )
+            await asyncio.sleep(REQUEST_DELAY)
 
-    if state is None:
-        state = _states[loop] = _LoopState(asyncio.Semaphore(WORKDAY_CONCURRENCY))
+        if response.status_code == 429:
+            self.rate_limited = True
+            raise WorkdayRateLimitedError(f"429 from {response.url.host}")
 
-    return state
+        response.raise_for_status()
 
-
-async def _request(
-    client: httpx.AsyncClient, method: str, url: str, **kwargs
-) -> httpx.Response:
-    """Send one Workday request within the shared limit and pace."""
-
-    state = _state()
-
-    async with state.semaphore:
-        if state.rate_limited:
-            raise WorkdayRateLimitedError("skipped: Workday rate-limited this run")
-
-        response = await client.request(
-            method, url, headers=HEADERS, timeout=20, **kwargs
-        )
-        await asyncio.sleep(REQUEST_DELAY)
-
-    if response.status_code == 429:
-        state.rate_limited = True
-        raise WorkdayRateLimitedError(f"429 from {response.url.host}")
-
-    response.raise_for_status()
-
-    return response
+        return response
 
 
 async def _retrying(call):
-    # Each attempt goes through _request (shared limit, pacing, 429 stop), so
-    # this wraps it rather than using request_with_retry. A 429 raises
-    # WorkdayRateLimitedError, which isn't retried.
+    # Each attempt goes through WorkdayLimiter.request (shared limit, pacing,
+    # 429 stop), so this wraps it rather than using request_with_retry. A 429
+    # raises WorkdayRateLimitedError, which isn't retried.
     return await retrying(call, attempts=4, min_wait=5, max_wait=10)
 
 
@@ -140,7 +124,10 @@ class WorkdayScraper(BaseScraper):
     # new and a few stale postings cost a detail request.
     wants_known_ids = True
 
-    def __init__(self, config: WorkdayConfig):
+    def __init__(self, config: WorkdayConfig, limiter: WorkdayLimiter | None = None):
+        # Pass one limiter to every Workday scraper of a run: Workday's limit is
+        # per IP across all companies. Without one, this scraper gets its own.
+        self.limiter = limiter or WorkdayLimiter()
         self.company = config.tenant
         self.site = config.site
         self.facets = config.facets
@@ -152,7 +139,7 @@ class WorkdayScraper(BaseScraper):
         self, client: httpx.AsyncClient, search: str, offset: int
     ) -> dict:
         response = await _retrying(
-            lambda: _request(
+            lambda: self.limiter.request(
                 client,
                 "POST",
                 f"{self.api}/jobs",
@@ -191,26 +178,32 @@ class WorkdayScraper(BaseScraper):
         return found
 
     async def _detail(self, client: httpx.AsyncClient, path: str) -> dict:
-        response = await _retrying(lambda: _request(client, "GET", f"{self.api}{path}"))
+        response = await _retrying(
+            lambda: self.limiter.request(client, "GET", f"{self.api}{path}")
+        )
 
         return response.json().get("jobPostingInfo") or {}
 
-    async def _detail_or_empty(self, client: httpx.AsyncClient, path: str) -> dict:
-        # Known postings keep their stored description (save_postings doesn't
-        # overwrite it with None), so skip the request.
+    async def _detail_or_none(
+        self, client: httpx.AsyncClient, path: str
+    ) -> dict | None:
+        """The detail page, or None if it was skipped or failed. Those postings
+        are built from the listing alone and saved as listing-only."""
+
+        # Known postings keep their stored details, so skip the request.
         if self._posting_id(path) in self.known_ids:
-            return {}
+            return None
 
         try:
             return await self._detail(client, path)
         except WorkdayRateLimitedError:
             # The listing is complete, so the scrape still counts; these
             # postings get their details on a later run.
-            return {}
+            return None
         except httpx.HTTPError:
             logger.warning("Workday detail failed: %s%s", self.company, path)
 
-            return {}
+            return None
 
     def _posting_id(self, path: str) -> str:
         slug = path.rstrip("/").rsplit("/", 1)[-1]
@@ -220,12 +213,15 @@ class WorkdayScraper(BaseScraper):
     async def fetch(self, client: httpx.AsyncClient) -> list[JobPosting]:
         listing = await self._list(client)
         paths = list(listing)
-        # Concurrency and pacing are enforced per request by _request().
+        # Concurrency and pacing are enforced per request by self.limiter.
         details = await asyncio.gather(
-            *(self._detail_or_empty(client, p) for p in paths)
+            *(self._detail_or_none(client, p) for p in paths)
+        )
+        self.listing_only_ids = frozenset(
+            self._posting_id(path) for path, info in zip(paths, details) if info is None
         )
 
-        if _state().rate_limited:
+        if self.limiter.rate_limited:
             logger.warning(
                 "workday/%s: rate-limited; some new postings saved without details",
                 self.company,
@@ -235,6 +231,7 @@ class WorkdayScraper(BaseScraper):
 
         for path, info in zip(paths, details):
             item = listing[path]
+            info = info or {}
             description = clean_description(info.get("jobDescription"))
             locations = [info.get("location"), *(info.get("additionalLocations") or [])]
             listing_location = item.get("locationsText")

@@ -180,9 +180,42 @@ def now() -> str:
     return datetime.now(UTC).isoformat()
 
 
+def _holds_no_data(path: Path) -> bool:
+    """True if `path` is a SQLite file (possibly 0 bytes) whose tables, if any,
+    are all empty apart from schema_version. False if it has rows, can't be read,
+    or another program has it open (its -wal/-shm files exist)."""
+
+    if any(Path(f"{path}{suffix}").exists() for suffix in ("-wal", "-shm")):
+        return False
+
+    try:
+        conn = sqlite3.connect(f"{path.as_uri()}?mode=ro", uri=True)
+    except sqlite3.Error:
+        return False
+
+    try:
+        tables = [
+            r[0]
+            for r in conn.execute("SELECT name FROM sqlite_master WHERE type = 'table'")
+            if r[0] != "schema_version"
+        ]
+
+        return not any(
+            conn.execute(f'SELECT 1 FROM "{t}" LIMIT 1').fetchone() for t in tables
+        )
+    except sqlite3.Error:
+        return False
+    finally:
+        conn.close()
+
+
 def adopt_legacy_db(path: Path = DB_PATH, legacy: Path = LEGACY_DB_PATH) -> None:
     """Rename the database from its old name on first start. Call before opening
     any connection to `path`.
+
+    If `path` already exists but holds no data (e.g. something opened it before
+    the first start, which creates an empty file), it is replaced. A `path` with
+    any rows, or one that can't be read, is kept and the old file ignored.
 
     Raises RuntimeError, leaving the old file untouched, if another program has
     it open.
@@ -192,8 +225,12 @@ def adopt_legacy_db(path: Path = DB_PATH, legacy: Path = LEGACY_DB_PATH) -> None
         return
 
     if path.exists():
-        logger.warning("Using %s; ignoring the old %s", path.name, legacy)
-        return
+        if not _holds_no_data(path):
+            logger.warning("Using %s; ignoring the old %s", path.name, legacy)
+            return
+
+        logger.warning("Replacing the empty %s with the old %s", path.name, legacy.name)
+        path.unlink()
 
     # Fold the write-ahead log into the main file. SQLite deletes the -wal and
     # -shm files when the last connection closes, leaving one file to move.

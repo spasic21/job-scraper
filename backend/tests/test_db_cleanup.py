@@ -122,3 +122,54 @@ def test_full_migration_on_db_with_leftover_stories_table():
 
 def test_slow_endpoint_is_gone(client):
     assert client.get("/slow").status_code == 404
+
+
+def test_replaces_a_zero_byte_new_db(tmp_path):
+    # sqlite3.connect() on a missing path creates an empty file; that mustn't
+    # hide the old database.
+    legacy, new = tmp_path / "stories.db", tmp_path / "jobs.db"
+    _make_db(legacy).close()
+    new.write_bytes(b"")
+
+    storage.adopt_legacy_db(new, legacy)
+
+    assert not legacy.exists()
+    assert _rows(new) == ["a", "b"]
+
+
+def test_replaces_a_migrated_but_empty_new_db(tmp_path):
+    legacy, new = tmp_path / "stories.db", tmp_path / "jobs.db"
+    _make_db(legacy).close()
+    conn = sqlite3.connect(new)
+    migrate(conn)
+    conn.close()
+
+    storage.adopt_legacy_db(new, legacy)
+
+    assert not legacy.exists()
+    assert _rows(new) == ["a", "b"]
+
+
+def test_keeps_new_db_that_is_not_sqlite(tmp_path):
+    legacy, new = tmp_path / "stories.db", tmp_path / "jobs.db"
+    _make_db(legacy).close()
+    new.write_bytes(b"not a database" * 100)
+
+    storage.adopt_legacy_db(new, legacy)
+
+    assert new.read_bytes() == b"not a database" * 100
+    assert _rows(legacy) == ["a", "b"]
+
+
+def test_keeps_empty_new_db_another_program_has_open(tmp_path):
+    legacy, new = tmp_path / "stories.db", tmp_path / "jobs.db"
+    _make_db(legacy).close()
+    other_program = _make_db(new, rows=())
+
+    try:
+        storage.adopt_legacy_db(new, legacy)
+
+        assert legacy.exists()
+        assert _rows(new) == []
+    finally:
+        other_program.close()

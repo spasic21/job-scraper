@@ -7,9 +7,10 @@ from ollama import ResponseError
 from tenacity import wait_none
 
 from job_scraper import storage
-from job_scraper.llm import client as llm_client
+from job_scraper.config import get_settings
 from job_scraper.llm import extraction
 from job_scraper.llm.client import (
+    LLM,
     LLMResponseError,
     LLMTimeoutError,
     LLMUnavailableError,
@@ -33,10 +34,12 @@ class FakeOllama:
         return SimpleNamespace(message=SimpleNamespace(content=self.content))
 
 
-def _complete_with(monkeypatch, fake: FakeOllama):
-    monkeypatch.setattr(llm_client, "_client", fake)
+def _llm(fake=None) -> LLM:
+    return LLM(fake or FakeOllama(), get_settings())
 
-    return asyncio.run(complete("system", "user", ExtractedPosting))
+
+def _complete_with(monkeypatch, fake: FakeOllama):
+    return asyncio.run(complete(_llm(fake), "system", "user", ExtractedPosting))
 
 
 # --- complete(): each failure becomes the right LLMError -----------------------
@@ -93,7 +96,7 @@ def test_complete_returns_parsed_model(monkeypatch):
     ],
 )
 def test_digest_endpoint_status(client, conn, posting, monkeypatch, error, status):
-    async def failing(description):
+    async def failing(llm, description):
         raise error
 
     monkeypatch.setattr(main, "generate_digest", failing)
@@ -131,7 +134,7 @@ def test_digest_endpoint_success_still_saves(client, conn, posting, monkeypatch)
         eligibility=None,
     )
 
-    async def ok(description):
+    async def ok(llm, description):
         return digest
 
     monkeypatch.setattr(main, "generate_digest", ok)
@@ -147,14 +150,16 @@ def test_digest_endpoint_success_still_saves(client, conn, posting, monkeypatch)
 def test_batch_stops_after_ollama_is_down(monkeypatch):
     calls: list[str] = []
 
-    async def down(text):
+    async def down(llm, text):
         calls.append(text)
         raise LLMUnavailableError("down")
 
     monkeypatch.setattr(extraction, "extract_one", down)
     texts = {str(i): f"posting {i}" for i in range(10)}
 
-    out = asyncio.run(extraction.extract_batch(texts, on_result=None, concurrency=1))
+    out = asyncio.run(
+        extraction.extract_batch(_llm(), texts, on_result=None, concurrency=1)
+    )
 
     assert out == {}
     assert len(calls) == 1  # the other 9 never hit Ollama
@@ -163,7 +168,7 @@ def test_batch_stops_after_ollama_is_down(monkeypatch):
 def test_batch_skips_bad_output_and_continues(monkeypatch):
     saved: list[str] = []
 
-    async def flaky(text):
+    async def flaky(llm, text):
         if text == "bad":
             raise LLMResponseError("bad output")
 
@@ -173,6 +178,7 @@ def test_batch_skips_bad_output_and_continues(monkeypatch):
 
     out = asyncio.run(
         extraction.extract_batch(
+            _llm(),
             {"1": "Acme", "2": "bad", "3": "Globex"},
             on_result=lambda pid, _: saved.append(pid),
         )
@@ -188,7 +194,7 @@ def test_batch_skips_bad_output_and_continues(monkeypatch):
 def _count_complete_calls(monkeypatch, errors: list[BaseException]) -> list[int]:
     calls = [0]
 
-    async def fake_complete(*args):
+    async def fake_complete(*args, **kwargs):
         calls[0] += 1
 
         if errors:
@@ -207,7 +213,7 @@ def test_extract_one_retries_while_unreachable(monkeypatch):
     )
     fast = extraction.extract_one.retry_with(wait=wait_none())
 
-    assert asyncio.run(fast("text")).company == "Acme"
+    assert asyncio.run(fast(_llm(), "text")).company == "Acme"
     assert calls[0] == 3
 
 
@@ -217,6 +223,6 @@ def test_extract_one_does_not_retry_other_errors(monkeypatch, error):
     fast = extraction.extract_one.retry_with(wait=wait_none())
 
     with pytest.raises(type(error)):
-        asyncio.run(fast("text"))
+        asyncio.run(fast(_llm(), "text"))
 
     assert calls[0] == 1

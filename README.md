@@ -49,7 +49,7 @@ also included in the system prompt so the model sees the field descriptions.
   supports), a banned-phrase check with one targeted rewrite, and a list of
   requirements your resume doesn't cover.
 
-**Storage.** Postings are upserted into SQLite (`backend/stories.db`, created
+**Storage.** Postings are upserted into SQLite (`backend/jobs.db`, created
 automatically on startup) keyed by `(source, posting_id)`, with `first_seen`,
 `last_seen`, and `posted_at` timestamps. Schema changes are applied through
 numbered, append-only migrations in `migrations.py`. A separate `applications`
@@ -160,7 +160,9 @@ uv run fastapi dev src/job_scraper/web/main.py
 ```
 
 The API is served at `http://localhost:8000` (interactive docs at `/docs`).
-On startup it creates and migrates `backend/stories.db` automatically.
+On startup it creates and migrates `backend/jobs.db` automatically.
+An existing `backend/stories.db` (the database's old name) is renamed on the
+first start.
 
 Run the tests:
 

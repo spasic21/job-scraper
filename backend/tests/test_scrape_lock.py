@@ -4,6 +4,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from job_scraper.llm.client import LLM
 from job_scraper.web import main
 from job_scraper.web.jobs import ExclusiveJob, JobAlreadyRunningError
 
@@ -114,18 +115,23 @@ def test_client_disconnect_does_not_cancel_job():
 
 
 def test_background_scrape_returns_202(client, monkeypatch):
-    started: list[bool] = []
-    monkeypatch.setattr(main, "scrape_job", SimpleNamespace(start=lambda: started.append(True)))
+    started: list[tuple] = []
+    monkeypatch.setattr(
+        main, "scrape_job", SimpleNamespace(start=lambda *args: started.append(args))
+    )
 
     res = client.post("/scrape")
 
     assert res.status_code == 202
     assert res.json() == {"status": "Scrape started in background."}
-    assert started == [True]
+    # Started with the app's shared clients (get_http, get_llm)
+    [(http, llm)] = started
+    assert http is None  # conftest's stand-in for the shared httpx client
+    assert isinstance(llm, LLM)
 
 
 def test_scrape_while_running_returns_409(client, monkeypatch):
-    def busy():
+    def busy(*args):
         raise JobAlreadyRunningError("scrape", datetime(2026, 12, 17, 9, 30, tzinfo=UTC))
 
     monkeypatch.setattr(main, "scrape_job", SimpleNamespace(start=busy))
@@ -141,7 +147,7 @@ def test_scrape_while_running_returns_409(client, monkeypatch):
 def test_scrape_wait_returns_summary(client, monkeypatch):
     summary = {"scraped": {"lever/acme": 3}, "new_postings": 1, "started": "t", "closed": 0}
 
-    async def fake_scrape():
+    async def fake_scrape(http, llm):
         return summary
 
     monkeypatch.setattr(main, "scrape_job", ExclusiveJob("scrape", fake_scrape))

@@ -3,8 +3,9 @@ from pathlib import Path
 
 import yaml
 
-from job_scraper.config import settings
+from job_scraper.config import Settings, get_settings
 from job_scraper.scrapers.ashby import AshbyScraper
+from job_scraper.scrapers.base import Scraper
 from job_scraper.scrapers.dice import DiceScraper
 from job_scraper.scrapers.greenhouse import GreenhouseScraper
 from job_scraper.scrapers.hackernews import HackernewsScraper
@@ -19,10 +20,11 @@ logger = logging.getLogger(__name__)
 CONFIG_PATH = Path(__file__).parent / "companies.yaml"
 
 
-def get_scrapers() -> list:
-    config = yaml.safe_load(CONFIG_PATH.read_text())
+def get_scrapers(settings: Settings | None = None) -> list[Scraper]:
+    settings = settings or get_settings()
+    config = yaml.safe_load(CONFIG_PATH.read_text(encoding="utf-8"))
 
-    scrapers = [
+    scrapers: list[Scraper] = [
         *[AshbyScraper(c) for c in config.get("ashby", [])],
         *[GreenhouseScraper(c) for c in config.get("greenhouse", [])],
         *[LeverScraper(c) for c in config.get("lever", [])],

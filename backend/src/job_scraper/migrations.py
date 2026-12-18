@@ -3,19 +3,6 @@ import sqlite3
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 
-# Hackernews story schema
-HACKERNEWS_SCHEMA = """
-CREATE TABLE IF NOT EXISTS stories (
-    story_id    INTEGER PRIMARY KEY,
-    title       TEXT NOT NULL,
-    url         TEXT NOT NULL,
-    points      INTEGER,
-    comments    INTEGER,
-    first_seen  TEXT NOT NULL,
-    last_seen   TEXT NOT NULL    
-)
-"""
-
 # Job post schema
 POSTINGS_SCHEMA = """
 CREATE TABLE IF NOT EXISTS postings (
@@ -102,12 +89,24 @@ def _005_posted_at(conn: sqlite3.Connection) -> None:
     conn.execute("ALTER TABLE postings ADD COLUMN posted_at TEXT")
 
 
+def _006_drop_stories(conn: sqlite3.Connection) -> None:
+    # Leftover table from an earlier project; nothing reads or writes it. Only
+    # dropped when empty, so a database that somehow has rows there keeps them.
+    exists = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'stories'"
+    ).fetchone()
+
+    if exists and conn.execute("SELECT COUNT(*) FROM stories").fetchone()[0] == 0:
+        conn.execute("DROP TABLE stories")
+
+
 MIGRATIONS: list[Migration] = [
     _001_initial,
     _002_applications,
     _003_digests,
     _004_posting_visibility,
     _005_posted_at,
+    _006_drop_stories,
 ]
 
 

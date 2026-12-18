@@ -1,4 +1,5 @@
 import json
+import logging
 import sqlite3
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -7,7 +8,12 @@ from pydantic import BaseModel
 
 from job_scraper.models import ExtractedPosting, JobDigest, JobPosting, JobPostingCard
 
-DB_PATH = Path(__file__).resolve().parents[2] / "stories.db"
+logger = logging.getLogger(__name__)
+
+BACKEND_DIR = Path(__file__).resolve().parents[2]
+DB_PATH = BACKEND_DIR / "jobs.db"
+# The database's name before it was renamed; adopt_legacy_db() moves it.
+LEGACY_DB_PATH = BACKEND_DIR / "stories.db"
 
 
 SELECT_NEW_POSTINGS = """
@@ -30,7 +36,8 @@ ON CONFLICT(source, posting_id) DO UPDATE SET
     title           = excluded.title,
     job_url         = excluded.job_url,
     apply_url       = excluded.apply_url,
-    description     = excluded.description,
+    -- A failed detail fetch arrives as NULL; keep the stored description.
+    description     = COALESCE(excluded.description, postings.description),
     compensation    = COALESCE(excluded.compensation, postings.compensation),
     location        = excluded.location,
     stack           = excluded.stack,
@@ -118,7 +125,7 @@ def search_postings(
         clauses.append("p.first_seen > ?")
         params.append(since)
 
-    where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    where = f"WHERE {' AND '.join(clauses)}"
 
     sql = f"""
         SELECT p.posting_id, p.source, p.company, p.title, p.job_url, 
@@ -156,6 +163,50 @@ def get_posting(conn, source: str, posting_id: str) -> JobPosting | None:
 
 def now() -> str:
     return datetime.now(UTC).isoformat()
+
+
+def adopt_legacy_db(path: Path = DB_PATH, legacy: Path = LEGACY_DB_PATH) -> None:
+    """Rename the database from its old name on first start. Call before opening
+    any connection to `path`.
+
+    Raises RuntimeError, leaving the old file untouched, if another program has
+    it open.
+    """
+
+    if not legacy.exists():
+        return
+
+    if path.exists():
+        logger.warning("Using %s; ignoring the old %s", path.name, legacy)
+        return
+
+    # Fold the write-ahead log into the main file. SQLite deletes the -wal and
+    # -shm files when the last connection closes, leaving one file to move.
+    conn = sqlite3.connect(legacy)
+
+    try:
+        conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    finally:
+        conn.close()
+
+    sidecars = [p for p in (Path(f"{legacy}-wal"), Path(f"{legacy}-shm")) if p.exists()]
+
+    if sidecars:
+        raise RuntimeError(
+            f"Can't rename {legacy.name} to {path.name}: another program has it "
+            f"open ({', '.join(p.name for p in sidecars)} still exist). Close it "
+            "and restart."
+        )
+
+    try:
+        legacy.rename(path)
+    except OSError as e:
+        raise RuntimeError(
+            f"Can't rename {legacy.name} to {path.name}: {e}. Close any program "
+            "using it and restart."
+        ) from e
+
+    logger.info("Renamed %s to %s", legacy.name, path.name)
 
 
 def get_connection(path: str | Path = DB_PATH) -> sqlite3.Connection:
@@ -352,13 +403,44 @@ def set_dismissed(
     return cursor.rowcount > 0
 
 
-def close_stale(conn: sqlite3.Connection, days: int = 14) -> int:
+def close_stale(
+    conn: sqlite3.Connection,
+    days: int = 14,
+    skip: list[tuple[str, str | None]] | None = None,
+) -> int:
+    """Close postings not seen for `days` days, except those from the
+    (source, company) pairs in `skip`: scrapers that failed this run, whose
+    postings weren't checked. company None means the whole source."""
+
     cutoff = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+    sql = "UPDATE postings SET closed_at = ? WHERE closed_at IS NULL AND last_seen < ?"
+    params: list = [now(), cutoff]
+
+    for source, company in skip or []:
+        if company is None:
+            sql += " AND source != ?"
+            params.append(source)
+        else:
+            sql += " AND NOT (source = ? AND company = ?)"
+            params.extend((source, company))
 
     with conn:
-        cursor = conn.execute(
-            "UPDATE postings SET closed_at =? WHERE closed_at IS NULL AND last_seen < ?",
-            (now(), cutoff),
-        )
+        cursor = conn.execute(sql, params)
 
     return cursor.rowcount
+
+
+def ids_with_description(
+    conn: sqlite3.Connection, source: str, company: str | None
+) -> frozenset[str]:
+    sql = (
+        "SELECT posting_id FROM postings WHERE source = ? "
+        "AND description IS NOT NULL AND description != ''"
+    )
+    params: list = [source]
+
+    if company is not None:
+        sql += " AND company = ?"
+        params.append(company)
+
+    return frozenset(row[0] for row in conn.execute(sql, params))

@@ -1,3 +1,4 @@
+from functools import lru_cache
 from pathlib import Path
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -12,6 +13,9 @@ class Settings(BaseSettings):
     candidate_years: int = 6
     ollama_host: str = "http://localhost:11434"
     ollama_model: str = "qwen3:14b"
+    # Context window in tokens. Prompts are trimmed to fit it. Raising it lets
+    # long postings through whole but costs VRAM.
+    ollama_num_ctx: int = 8192
     peraton_api_key: str | None = None
     # Host headers the API answers to. Blocks DNS rebinding.
     allowed_hosts: list[str] = ["localhost", "127.0.0.1"]
@@ -27,4 +31,9 @@ class Settings(BaseSettings):
         )
 
 
-settings = Settings()
+@lru_cache
+def get_settings() -> Settings:
+    """The app's settings, read from the environment and backend/.env on first
+    use (not at import). Use as a FastAPI dependency: Depends(get_settings)."""
+
+    return Settings()

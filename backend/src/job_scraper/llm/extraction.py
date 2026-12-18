@@ -9,10 +9,20 @@ from tenacity import (
     wait_exponential,
 )
 
-from job_scraper.llm.client import LLMError, LLMUnavailableError, complete
+from job_scraper.llm.client import (
+    LLM,
+    LLMError,
+    LLMUnavailableError,
+    complete,
+    prompt_char_budget,
+    truncate,
+)
 from job_scraper.models import ExtractedPosting
 
 logger = logging.getLogger(__name__)
+
+# A handful of short fields plus the stack list.
+OUTPUT_TOKENS = 512
 
 SYSTEM_PROMPT = """You extract structured data from job postings.
 
@@ -39,13 +49,24 @@ Return the JSON object and nothing else. No markdown fences, no prose.
     wait=wait_exponential(min=2, max=30),
     reraise=True,
 )
-async def extract_one(text: str) -> ExtractedPosting:
+async def extract_one(llm: LLM, text: str) -> ExtractedPosting:
+    wrapper = "<posting>\n{}\n</posting>"
+    budget = prompt_char_budget(
+        SYSTEM_PROMPT, ExtractedPosting, OUTPUT_TOKENS, llm.settings.ollama_num_ctx
+    )
+    text = truncate(text, budget - len(wrapper), "posting for extraction")
+
     return await complete(
-        SYSTEM_PROMPT, f"<posting>\n{text}\n</posting>", ExtractedPosting
+        llm,
+        SYSTEM_PROMPT,
+        wrapper.format(text),
+        ExtractedPosting,
+        max_output_tokens=OUTPUT_TOKENS,
     )
 
 
 async def extract_batch(
+    llm: LLM,
     texts: dict[str, str],
     on_result: Callable[[str, ExtractedPosting], None] | None,
     concurrency: int = 2,
@@ -66,7 +87,7 @@ async def extract_batch(
                 return
 
             try:
-                extracted = await extract_one(text)
+                extracted = await extract_one(llm, text)
             except LLMUnavailableError as e:
                 if not ollama_down.is_set():
                     ollama_down.set()

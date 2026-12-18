@@ -3,17 +3,16 @@ import json
 import logging
 import re
 from typing import Any
-from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse, urlunparse
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse, urlsplit, urlunparse
 
 import httpx
 from bs4 import BeautifulSoup
-from tenacity import retry, retry_if_exception, stop_after_attempt, wait_exponential
 
 from job_scraper.models import JobPosting
+from job_scraper.scrapers.base import BaseScraper, request_with_retry
 from job_scraper.scrapers.utility import (
     clean_description,
     extract_stack,
-    is_retryable,
     to_utc_iso,
 )
 
@@ -70,7 +69,7 @@ def _job_posting_ld(page_html: str) -> dict[str, Any] | None:
         try:
             data = json.loads(script.get_text(), strict=False)
         except json.JSONDecodeError as exception:
-            logging.warning("Invalid JSON-LD (%s): %r", exception, script.get_text()[max(0, exception.pos - 60) : exception.pos + 60])
+            logger.warning("Invalid JSON-LD (%s): %r", exception, script.get_text()[max(0, exception.pos - 60) : exception.pos + 60])
             continue
 
         items = data if isinstance(data, list) else data.get("@graph", [data])
@@ -81,6 +80,26 @@ def _job_posting_ld(page_html: str) -> dict[str, Any] | None:
 
     return None
 
+def _is_dice_url(url: Any) -> bool:
+    """detailsPageUrl comes from the search results and gets fetched, so only
+    follow it to dice.com. Anything else could point the scraper at internal
+    addresses (e.g. the Ollama API on localhost)."""
+
+    if not isinstance(url, str):
+        return False
+
+    try:
+        parts = urlsplit(url.strip())
+    except ValueError:
+        return False
+
+    host = (parts.hostname or "").lower()
+
+    return parts.scheme.lower() == "https" and (
+        host == "dice.com" or host.endswith(".dice.com")
+    )
+
+
 def _with_page(url: str, page: int) -> str:
     parts = urlparse(url)
     query = dict(parse_qsl(parts.query))
@@ -88,9 +107,8 @@ def _with_page(url: str, page: int) -> str:
 
     return urlunparse(parts._replace(query=urlencode(query)))
 
-class DiceScraper:
+class DiceScraper(BaseScraper):
     source = "dice"
-    label = "dice"
     closes_unseen = False   # "posted today" results roll over daily; close_stale handles closing
 
     def __init__(self, search_urls: list[str], searches: tuple[str, ...] = DEFAULT_SEARCHES):
@@ -103,16 +121,15 @@ class DiceScraper:
         self.search_urls = search_urls
         self.keywords = re.compile(rf"\b(?:{'|'.join(map(re.escape, searches))})\b", re.IGNORECASE)
 
-    # Slower backoff than the API scrapers: these are HTML pages on a site that blocks aggressive clients
-    @retry(
-        retry=retry_if_exception(is_retryable),
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(min=5, max=60),
-        reraise=True,
-    )
+    async def _get_page(self, client: httpx.AsyncClient, url: str) -> httpx.Response:
+        # Slower backoff than the API scrapers: these are HTML pages on a site
+        # that blocks aggressive clients.
+        return await request_with_retry(
+            client, "GET", url, headers=HEADERS, follow_redirects=True, min_wait=5, max_wait=60
+        )
+
     async def _search_page(self, client: httpx.AsyncClient, url: str, page: int) -> dict[str, Any] | None:
-        response = await client.get(_with_page(url, page), headers=HEADERS, follow_redirects=True)
-        response.raise_for_status()
+        response = await self._get_page(client, _with_page(url, page))
         job_list = _job_list(response.text)
 
         if job_list is None:
@@ -120,22 +137,14 @@ class DiceScraper:
         
         return job_list
 
-    @retry(
-        retry=retry_if_exception(is_retryable),
-        stop=stop_after_attempt(3),
-        wait=wait_exponential(min=5, max=60),
-        reraise=True
-    )
     async def _detail(self, client: httpx.AsyncClient, url: str) -> dict[str, Any]:
-        response = await client.get(url, headers=HEADERS, follow_redirects=True)
-        response.raise_for_status()
-
+        response = await self._get_page(client, url)
         ld = _job_posting_ld(response.text)
 
         if ld is None:
             logger.warning("%s: no JobPosting JSON-LD on %s (%d chars)", self.label, url, len(response.text))
 
-        return _job_posting_ld(response.text) or {}
+        return ld or {}
 
     async def _detail_or_empty(
         self, client: httpx.AsyncClient, url: str, semaphore: asyncio.Semaphore
@@ -159,8 +168,14 @@ class DiceScraper:
                     break
 
                 for card in job_list["data"]:
-                    # if "Contract" in card.get("employmentType", "") or "Third Party" in card.get("employmentType", ""):
-                    #     continue
+                    if not _is_dice_url(card.get("detailsPageUrl")):
+                        logger.warning(
+                            "%s: skipping %s, detailsPageUrl is not on dice.com: %r",
+                            self.label,
+                            card.get("guid"),
+                            card.get("detailsPageUrl"),
+                        )
+                        continue
 
                     if self.keywords.search(f"{card['title']} {card.get('summary', '')}"):
                         cards.setdefault(card["guid"], card)

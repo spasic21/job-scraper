@@ -27,7 +27,7 @@ class ExclusiveJob[T]:
     database-backed lock instead.
     """
 
-    def __init__(self, name: str, factory: Callable[[], Coroutine[Any, Any, T]]) -> None:
+    def __init__(self, name: str, factory: Callable[..., Coroutine[Any, Any, T]]) -> None:
         self.name = name
         self._factory = factory
         self._task: asyncio.Task[T] | None = None
@@ -37,13 +37,14 @@ class ExclusiveJob[T]:
     def running(self) -> bool:
         return self._task is not None and not self._task.done()
 
-    def start(self) -> asyncio.Task[T]:
+    def start(self, *args: Any) -> asyncio.Task[T]:
+        """Start the job, calling its factory with `args`."""
         if self.running:
             assert self.started_at is not None
             raise JobAlreadyRunningError(self.name, self.started_at)
 
         self.started_at = datetime.now(UTC)
-        self._task = asyncio.create_task(self._factory(), name=self.name)
+        self._task = asyncio.create_task(self._factory(*args), name=self.name)
         self._task.add_done_callback(self._log_outcome)
 
         return self._task

@@ -18,9 +18,11 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 
 from job_scraper import storage
-from job_scraper.config import settings
+from job_scraper.config import Settings, get_settings
 from job_scraper.llm.client import (
+    LLM,
     LLMError,
+    LLMPromptTooLongError,
     LLMResponseError,
     LLMTimeoutError,
     LLMUnavailableError,
@@ -28,6 +30,7 @@ from job_scraper.llm.client import (
 from job_scraper.llm.digest import generate_digest
 from job_scraper.llm.extraction import extract_batch
 from job_scraper.llm.outreach import generate_cover_letter, generate_outreach
+from job_scraper.logging_setup import configure_logging
 from job_scraper.migrations import migrate
 from job_scraper.models import (
     CoverLetter,
@@ -37,34 +40,42 @@ from job_scraper.models import (
     JobPostingDetail,
     OutreachEmail,
 )
+from job_scraper.scrapers.base import Scraper
 from job_scraper.scrapers.registry import get_scrapers
-from job_scraper.web.deps import get_db
+from job_scraper.web.deps import get_db, get_http, get_llm
 from job_scraper.web.jobs import ExclusiveJob, JobAlreadyRunningError
 from job_scraper.web.security import BlockCrossSiteWritesMiddleware
-
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s %(levelname)-8s %(name)s | %(message)s",
-    datefmt="%H:%M:%S",
-)
 
 logger = logging.getLogger(__name__)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    configure_logging()
+    settings = get_settings()
+
+    storage.adopt_legacy_db()
     conn = storage.get_connection()
-    # storage.init_db(conn)
     migrate(conn)
     conn.close()
     logger.info("Database Initialized")
-    yield
-    # Stop a scrape still running at shutdown so its connections close cleanly
-    await scrape_job.cancel()
+
+    # Shared clients for the app's lifetime; reached through get_llm / get_http.
+    app.state.llm = LLM.from_settings(settings)
+    app.state.http = httpx.AsyncClient(timeout=30)
+
+    try:
+        yield
+    finally:
+        # Stop a scrape still running at shutdown so its connections close
+        # cleanly, then close the clients it was using.
+        await scrape_job.cancel()
+        await app.state.http.aclose()
+        await app.state.llm.aclose()
 
 
 async def enrich(
-    conn: sqlite3.Connection, postings: list[JobPosting]
+    conn: sqlite3.Connection, llm: LLM, postings: list[JobPosting]
 ) -> list[JobPosting]:
     ids = [p.posting_id for p in postings]
     cached = storage.get_extractions(conn, "hackernews", ids)
@@ -78,6 +89,7 @@ async def enrich(
     logger.info("extraction: %d cached, %d to extract", len(cached), len(missing))
 
     fresh = await extract_batch(
+        llm,
         missing,
         on_result=lambda posting_id, extraction: storage.save_extractions(
             conn, "hackernews", {posting_id: extraction}
@@ -115,7 +127,7 @@ async def enrich(
     return out
 
 
-async def run_scrape() -> dict:
+async def run_scrape(client: httpx.AsyncClient, llm: LLM) -> dict:
     conn = storage.get_connection()
 
     try:
@@ -123,46 +135,58 @@ async def run_scrape() -> dict:
         scrapers = get_scrapers()
         semaphore = asyncio.Semaphore(5)
 
-        async with httpx.AsyncClient(timeout=30) as client:
+        async def scrape_one(scraper: Scraper) -> tuple[str, int]:
+            try:
+                company = scraper.company
 
-            async def scrape_one(scraper) -> tuple[str, int]:
-                try:
-                    async with semaphore:
-                        postings = await scraper.fetch(client)
+                # Scrapers with rate-limited detail pages skip the ones
+                # already stored (Workday).
+                if scraper.wants_known_ids:
+                    scraper.known_ids = storage.ids_with_description(
+                        conn, scraper.source, company
+                    )
 
-                    if scraper.source == "hackernews":
-                        postings = await enrich(conn, postings)
+                async with semaphore:
+                    postings = await scraper.fetch(client)
 
-                    company = getattr(scraper, "company", None)
-                    previously_open = storage.count_open(conn, scraper.source, company)
+                if scraper.source == "hackernews":
+                    postings = await enrich(conn, llm, postings)
 
-                    storage.save_postings(conn, postings)
+                previously_open = storage.count_open(conn, scraper.source, company)
 
-                    if getattr(scraper, "closes_unseen", True) and postings and len(postings) >= previously_open * 0.5:
-                        closed = storage.close_unseen(
-                            conn, scraper.source, company, started
-                        )
+                storage.save_postings(conn, postings)
 
-                        if closed:
-                            logger.info("%s: closed %d postings", scraper.label, closed)
-                    elif previously_open:
-                        logger.warning(
-                            "%s: returned %d postings but %d were open; not closing any",
-                            scraper.label,
-                            len(postings),
-                            previously_open,
-                        )
+                if scraper.closes_unseen and postings and len(postings) >= previously_open * 0.5:
+                    closed = storage.close_unseen(
+                        conn, scraper.source, company, started
+                    )
 
-                    return scraper.label, len(postings)
-                except Exception:
-                    logger.exception("Scraper failed: %s", scraper.label)
-                    raise
+                    if closed:
+                        logger.info("%s: closed %d postings", scraper.label, closed)
+                elif previously_open:
+                    logger.warning(
+                        "%s: returned %d postings but %d were open; not closing any",
+                        scraper.label,
+                        len(postings),
+                        previously_open,
+                    )
 
-            fetched = await asyncio.gather(
-                *(scrape_one(s) for s in scrapers), return_exceptions=True
-            )
+                return scraper.label, len(postings)
+            except Exception:
+                logger.exception("Scraper failed: %s", scraper.label)
+                raise
 
-        stale = storage.close_stale(conn, days=30)
+        fetched = await asyncio.gather(
+            *(scrape_one(s) for s in scrapers), return_exceptions=True
+        )
+
+        # Don't close postings that a failed scraper couldn't check.
+        failed = [
+            (s.source, s.company)
+            for s, result in zip(scrapers, fetched)
+            if isinstance(result, BaseException)
+        ]
+        stale = storage.close_stale(conn, days=30, skip=failed)
 
         if stale:
             logger.info("Closed %d postings not seen in 30 days", stale)
@@ -192,22 +216,27 @@ scrape_job = ExclusiveJob("scrape", run_scrape)
 
 app = FastAPI(title="Job Scraper", lifespan=lifespan)
 
+# Middleware is fixed when the app is built, so these two settings are read at
+# import. Everything else reads settings at startup or per request.
+_settings = get_settings()
+
 # Middleware added last runs first: host check, then cross-site check, then CORS.
-if settings.cors_origins:
+if _settings.cors_origins:
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=settings.cors_origins,
+        allow_origins=_settings.cors_origins,
         allow_methods=["GET", "POST", "PUT", "DELETE"],
         allow_headers=["Content-Type"],
     )
 
 app.add_middleware(BlockCrossSiteWritesMiddleware)
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=settings.allowed_hosts)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_settings.allowed_hosts)
 
 LLM_ERROR_STATUS: dict[type[LLMError], int] = {
     LLMUnavailableError: 503,  # Ollama isn't running or can't be reached
     LLMTimeoutError: 504,  # Ollama is up but too slow
     LLMResponseError: 502,  # Ollama answered with an error or unusable output
+    LLMPromptTooLongError: 500,  # num_ctx too small for the prompt; a config problem
 }
 
 
@@ -217,12 +246,6 @@ async def llm_error_handler(request: Request, exc: LLMError) -> JSONResponse:
     logger.warning("%s %s failed: %s", request.method, request.url.path, exc)
 
     return JSONResponse(status_code=status, content={"detail": str(exc)})
-
-
-@app.get("/slow")
-async def slow():
-    await asyncio.sleep(5)
-    return {"message": "This endpoint simulates a slow response."}
 
 
 @app.get("/postings")
@@ -260,7 +283,10 @@ def get_posting(
 
 @app.post("/postings/{source}/{posting_id}/outreach")
 async def generate_outreach_email(
-    source: str, posting_id: str, conn: Annotated[sqlite3.Connection, Depends(get_db)]
+    source: str,
+    posting_id: str,
+    conn: Annotated[sqlite3.Connection, Depends(get_db)],
+    llm: Annotated[LLM, Depends(get_llm)],
 ) -> OutreachEmail:
     posting = storage.get_posting(conn, source, posting_id)
 
@@ -269,7 +295,7 @@ async def generate_outreach_email(
     if not posting.description:
         raise HTTPException(400, "Posting has no description")
 
-    return await generate_outreach(posting.description)
+    return await generate_outreach(llm, posting.description)
 
 
 @app.post(
@@ -280,9 +306,14 @@ async def generate_outreach_email(
         409: {"description": "A scrape is already running"},
     },
 )
-async def trigger_scrape(response: Response, wait: bool = False) -> dict:
+async def trigger_scrape(
+    response: Response,
+    http: Annotated[httpx.AsyncClient, Depends(get_http)],
+    llm: Annotated[LLM, Depends(get_llm)],
+    wait: bool = False,
+) -> dict:
     try:
-        task = scrape_job.start()
+        task = scrape_job.start(http, llm)
     except JobAlreadyRunningError as e:
         raise HTTPException(status_code=409, detail=str(e)) from None
 
@@ -299,7 +330,11 @@ async def trigger_scrape(response: Response, wait: bool = False) -> dict:
 
 @app.post("/postings/{source}/{posting_id}/digest")
 async def create_digest(
-    source: str, posting_id: str, conn: Annotated[sqlite3.Connection, Depends(get_db)]
+    source: str,
+    posting_id: str,
+    conn: Annotated[sqlite3.Connection, Depends(get_db)],
+    llm: Annotated[LLM, Depends(get_llm)],
+    settings: Annotated[Settings, Depends(get_settings)],
 ) -> JobDigest:
     posting = storage.get_posting(conn, source, posting_id)
 
@@ -309,7 +344,7 @@ async def create_digest(
     if not posting.description:
         raise HTTPException(status_code=422, detail="Posting has no description")
 
-    digest = await generate_digest(posting.description)
+    digest = await generate_digest(llm, posting.description)
     storage.save_digest(conn, source, posting_id, digest, settings.ollama_model)
 
     if posting.compensation is None and digest.compensation:
@@ -327,6 +362,7 @@ async def create_cover_letter(
     source: str,
     posting_id: str,
     conn: Annotated[sqlite3.Connection, Depends(get_db)],
+    llm: Annotated[LLM, Depends(get_llm)],
 ) -> CoverLetter:
     posting = storage.get_posting(conn, source, posting_id)
 
@@ -334,7 +370,9 @@ async def create_cover_letter(
         raise HTTPException(status_code=404, detail="Posting or description not found")
 
     digest = storage.get_digest(conn, source, posting_id)
-    return await generate_cover_letter(posting.description, digest)
+    return await generate_cover_letter(
+        llm, posting.description, digest, title=posting.title
+    )
 
 
 @app.put("/postings/{source}/{posting_id}/applied")

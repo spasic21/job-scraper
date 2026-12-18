@@ -5,7 +5,7 @@ from bs4 import BeautifulSoup
 
 from job_scraper.models import JobPosting
 from job_scraper.scrapers.base import BaseScraper, get_json
-from job_scraper.scrapers.utility import clean_description
+from job_scraper.scrapers.utility import clean_description, extract_stack
 
 LATEST_THREAD_URL = "https://hn.algolia.com/api/v1/search_by_date?tags=story,author_whoishiring&hitsPerPage=5"
 # The items endpoint returns the whole comment tree in one response. The search
@@ -111,6 +111,9 @@ class HackernewsScraper(BaseScraper):
                     description=description,
                     compensation=parsed["compensation"],
                     location=parsed["location"],
+                    # Same keyword match as the other scrapers, so the UI's
+                    # stack filter works even when LLM extraction adds none.
+                    stack=extract_stack(description),
                     remote=bool(WORKPLACE.search(description or "")),
                 )
             )

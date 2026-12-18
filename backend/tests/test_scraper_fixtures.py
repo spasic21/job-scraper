@@ -21,6 +21,7 @@ from job_scraper.scrapers.hackernews import HackernewsScraper
 from job_scraper.scrapers.lever import LeverScraper
 from job_scraper.scrapers.peraton import PeratonScraper
 from job_scraper.scrapers.remoteok import RemoteOkScraper
+from job_scraper.scrapers.utility import extract_stack
 from job_scraper.scrapers.workable import WorkableScraper
 from job_scraper.scrapers.workday import WorkdayScraper, parse_workday_url
 
@@ -177,6 +178,9 @@ def test_hackernews():
     assert p.location == "REMOTE (US; East Coast time preferred)"
     assert p.remote is True
     assert p.job_url == "https://news.ycombinator.com/item?id=50716612"
+    # The stack comes from the same keyword match as the other scrapers.
+    for q in postings:
+        assert q.stack == extract_stack(q.description)
     # No role-like segment in the header: falls back to the company name.
     assert "Shepherd (Series B) (see description)" in {q.title for q in postings}
 

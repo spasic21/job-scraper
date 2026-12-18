@@ -5,9 +5,13 @@ import {FontAwesomeIcon} from "@fortawesome/react-fontawesome";
 import {faArrowLeft, faWandMagicSparkles, faClipboard} from "@fortawesome/free-solid-svg-icons";
 
 
+type Kind = "email" | "cover_letter";
+
 interface Props {
     posting: JobPostingDetail;
     digestLoading?: boolean;
+    digestFailed?: boolean;
+    onRetryDigest: () => void;
     onBack: () => void;
     onToggleApplied: (posting: JobPostingCard) => void;
     onDismiss: (posting: JobPostingCard) => void;
@@ -60,7 +64,7 @@ const DigestSection = ({digest}: {digest: JobDigest}) =>  (
     </div>
 )
 
-const PostingDetail = ({posting, digestLoading, onBack, onToggleApplied, onDismiss}: Props) => {
+const PostingDetail = ({posting, digestLoading, digestFailed, onRetryDigest, onBack, onToggleApplied, onDismiss}: Props) => {
     const applyHref = posting.apply_url ?? posting.job_url;
     const applyLabel = posting.apply_url ? "Apply" : "View Posting";
     const appliedLabel = posting.applied_at ? `✓ Applied — ${new Date(posting.applied_at).toLocaleDateString()}` : "✓ Applied";
@@ -68,12 +72,15 @@ const PostingDetail = ({posting, digestLoading, onBack, onToggleApplied, onDismi
 
     const [email, setEmail] = useState<OutreachEmail | null>(null);
     const [coverLetter, setCoverLetter] = useState<CoverLetter | null>(null);
-    const [generating, setGenerating] = useState<"email" | "cover_letter" | null>(null);
+    const [generating, setGenerating] = useState<Kind | null>(null);
     const [genError, setGenError] = useState<string | null>(null);
+    // Which draft was last copied, for the button's "Copied" label.
+    const [copied, setCopied] = useState<Kind | null>(null);
 
-    async function handleGenerate(kind: "email" | "cover_letter") {
+    async function handleGenerate(kind: Kind) {
         setGenerating(kind);
         setGenError(null);
+        setCopied(null);
 
         try {
             if (kind === "email") setEmail(await generateOutreach(posting.source, posting.posting_id));
@@ -82,6 +89,16 @@ const PostingDetail = ({posting, digestLoading, onBack, onToggleApplied, onDismi
             setGenError(e instanceof Error ? e.message: "Generation Failed!")
         } finally {
             setGenerating(null);
+        }
+    }
+
+    async function handleCopy(kind: Kind, text: string) {
+        try {
+            await navigator.clipboard.writeText(text);
+            setCopied(kind);
+        } catch {
+            setCopied(null);
+            setGenError("Couldn't copy to the clipboard. Select the text and copy it instead.");
         }
     }
 
@@ -130,7 +147,14 @@ const PostingDetail = ({posting, digestLoading, onBack, onToggleApplied, onDismi
                     {posting.digest ? (
                         <DigestSection digest={posting.digest} />
                     ) : digestLoading ? (
-                        <p className="font-mono text-sm text-white-500">Summarizing Posting...</p>
+                        <p role="status" className="font-mono text-sm text-white-500">Summarizing Posting...</p>
+                    ) : digestFailed ? (
+                        <p role="alert" className="font-mono text-sm text-rust">
+                            Couldn't summarize this posting (is Ollama running?).{" "}
+                            <button onClick={onRetryDigest} className="underline cursor-pointer hover:text-teal">
+                                Try again
+                            </button>
+                        </p>
                     ) : null}
 
                     {posting.description ? (
@@ -160,10 +184,7 @@ const PostingDetail = ({posting, digestLoading, onBack, onToggleApplied, onDismi
                         className="btn-primary"
                     >
                         <FontAwesomeIcon icon={faWandMagicSparkles} className="text-xs" />
-                        {generating
-                            ? "Generating..."
-                            : "Draft Email"
-                        }
+                        {generating === "email" ? "Drafting..." : "Draft Email"}
                     </button>
 
                     <button
@@ -172,10 +193,7 @@ const PostingDetail = ({posting, digestLoading, onBack, onToggleApplied, onDismi
                         className="btn-primary"
                     >
                         <FontAwesomeIcon icon={faWandMagicSparkles} className="text-xs" />
-                        {generating
-                            ? "Generating..."
-                            : "Generate Cover Letter"
-                        }
+                        {generating === "cover_letter" ? "Generating..." : "Generate Cover Letter"}
                     </button>
                 </div>
 
@@ -210,7 +228,9 @@ const PostingDetail = ({posting, digestLoading, onBack, onToggleApplied, onDismi
 
                 {generating && (
                     <div className="section-divider">
-                        <p className="mt-3 font-mono text-sm text-white-500">Generating Outreach...</p>
+                        <p role="status" className="mt-3 font-mono text-sm text-white-500">
+                            {generating === "email" ? "Drafting email..." : "Generating cover letter..."}
+                        </p>
                     </div>
                 )}
 
@@ -223,11 +243,11 @@ const PostingDetail = ({posting, digestLoading, onBack, onToggleApplied, onDismi
                         <p className="mt-1 body-text-relaxed">{email.email_body}</p>
 
                         <button
-                            onClick={() => navigator.clipboard.writeText(email.email_body)}
+                            onClick={() => handleCopy("email", email.email_body)}
                             className="mt-4 btn-primary"
                         >
                             <FontAwesomeIcon icon={faClipboard} className="text-sm"/>
-                            Copy Body
+                            {copied === "email" ? "Copied" : "Copy Body"}
                         </button>
                     </div>
                 )}
@@ -235,21 +255,21 @@ const PostingDetail = ({posting, digestLoading, onBack, onToggleApplied, onDismi
                 {coverLetter && (
                     <div className="mt-6 border-t border-black-300 py-6">
                         <p className="label">Cover Letter</p>
-                        <p className="mt-1 body-text">{coverLetter.body}</p>
+                        <p className="mt-1 body-text-relaxed">{coverLetter.body}</p>
 
                         <button
-                            onClick={() => navigator.clipboard.writeText(coverLetter.body)}
+                            onClick={() => handleCopy("cover_letter", coverLetter.body)}
                             className="mt-4 btn-primary"
                         >
                             <FontAwesomeIcon icon={faClipboard} className="text-sm"/>
-                            Copy Body
+                            {copied === "cover_letter" ? "Copied" : "Copy Letter"}
                         </button>
                     </div>
                 )}
 
                 {genError && (
                     <div className="section-divider">
-                        <p className="mt-3 font-mono text-sm text-rust">{genError}</p>
+                        <p role="alert" className="mt-3 font-mono text-sm text-rust">{genError}</p>
                     </div>
                 )}
             </div>

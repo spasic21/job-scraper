@@ -10,7 +10,12 @@ from job_scraper.scrapers.dice import (
     _job_posting_ld,
     _with_page,
 )
-from job_scraper.scrapers.hackernews import _header_segments, classify
+from job_scraper.scrapers.hackernews import (
+    SALARY,
+    _header_segments,
+    _is_seeker_post,
+    classify,
+)
 from job_scraper.scrapers.utility import (
     clean_description,
     clean_location,
@@ -160,6 +165,55 @@ def test_header_segments_reads_only_the_first_line():
     raw = 'Acme &amp; Co | <a href="https://x.io">x.io</a> | Senior Engineer<p>Body | not header</p>'
 
     assert _header_segments(raw) == ["Acme & Co", "x.io", "Senior Engineer"]
+
+
+def test_header_segments_stops_at_br():
+    assert _header_segments("Acme | Engineer<br>Body | text") == ["Acme", "Engineer"]
+
+
+def test_header_segments_blanks_body_text_run_on_from_the_header():
+    # No break after the header: the last segment is the company blurb.
+    raw = (
+        "Distru | AI Product Manager | Remote | Full-Time Distru is transforming "
+        "into an AI Native ERP. $3.5B in annual GMV flows through our platform."
+    )
+
+    assert _header_segments(raw) == ["Distru", "AI Product Manager", "Remote", ""]
+
+
+def test_header_segments_blanks_a_long_company_slot():
+    # A comment with no pipes and no breaks: the whole text isn't a company.
+    raw = "Location: Abuja, Nigeria Remote: yes Willing to relocate: yes " * 2
+
+    assert _header_segments(raw) == [""]
+
+
+@pytest.mark.parametrize(
+    "text", ["$150k", "$120,000", "€80k-100k", "$60/hr", "150k", "$200K + equity"]
+)
+def test_salary_matches_salaries(text):
+    assert SALARY.search(text)
+
+
+@pytest.mark.parametrize("text", ["$3.5B ARR", "raised $10M", "Series B", "$5"])
+def test_salary_ignores_other_money(text):
+    assert not SALARY.search(text)
+
+
+def test_is_seeker_post_detects_the_hire_me_template():
+    text = (
+        "Location: Abuja, Nigeria Remote: yes Willing to relocate: yes "
+        "Role: Associate or Junior Product Manager"
+    )
+
+    assert _is_seeker_post(text)
+    assert _is_seeker_post("Location: Berlin\nRésumé/CV: https://x.io/cv.pdf")
+
+
+def test_is_seeker_post_allows_hiring_posts_with_labels():
+    text = "Acme | Engineer\nLocation: NYC\nRemote: yes\nEmail: jobs@acme.io"
+
+    assert not _is_seeker_post(text)
 
 
 def test_classify_assigns_each_segment():

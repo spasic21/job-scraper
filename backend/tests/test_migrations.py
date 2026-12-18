@@ -104,3 +104,25 @@ def test_description_fetched_at_is_backfilled_from_first_seen(raw_conn, monkeypa
         raw_conn.execute("SELECT posting_id, description_fetched_at FROM postings")
     )
     assert rows == {"with": "2026-01-01", "empty": None, "none": None}
+
+
+def test_long_hackernews_compensation_is_cleared(raw_conn, monkeypatch):
+    monkeypatch.setattr(migrations, "MIGRATIONS", MIGRATIONS[:8])
+    migrate(raw_conn)
+    blurb = "Full-Time Distru is transforming into an AI Native ERP. $3.5B in GMV." * 2
+    raw_conn.executemany(
+        "INSERT INTO postings (posting_id, source, company, title, job_url, "
+        "compensation, first_seen, last_seen) VALUES (?, ?, 'acme', 'Dev', "
+        "'https://x', ?, '2026-01-01', '2026-12-01')",
+        [
+            ("blurb", "hackernews", blurb),
+            ("salary", "hackernews", "$150k - $200k"),
+            ("other", "workday", blurb),
+        ],
+    )
+
+    monkeypatch.setattr(migrations, "MIGRATIONS", MIGRATIONS)
+    migrate(raw_conn)
+
+    rows = dict(raw_conn.execute("SELECT posting_id, compensation FROM postings"))
+    assert rows == {"blurb": None, "salary": "$150k - $200k", "other": blurb}

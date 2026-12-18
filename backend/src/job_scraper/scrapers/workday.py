@@ -136,8 +136,8 @@ def parse_workday_url(url: str) -> WorkdayConfig | None:
 
 class WorkdayScraper(BaseScraper):
     source = "workday"
-    # run_scrape sets known_ids (postings with a stored description) so only
-    # new postings cost a detail request.
+    # run_scrape sets known_ids (postings with a recent stored description) so only
+    # new and a few stale postings cost a detail request.
     wants_known_ids = True
 
     def __init__(self, config: WorkdayConfig):
@@ -255,7 +255,10 @@ class WorkdayScraper(BaseScraper):
                 "remote" in (remote_type or "").lower()
                 or "remote" in (location or "").lower()
             )
-            posted_at = to_utc_iso(item.get("created_at"))
+            # Listing items only have "postedOn" ("Posted 7 Days Ago"); the detail
+            # page has the date. Skipped details leave it None, and the upsert
+            # keeps a stored posted_at.
+            posted_at = to_utc_iso(info.get("startDate"))
 
             add_posting(
                 postings,

@@ -160,7 +160,8 @@ class WorkableScraper(BaseScraper):
                 stack=stack,
                 remote=workplace == "remote",
                 workplace_type=workplace,
-                posted_at=to_utc_iso(job.get("published")),
+                # Jobs have "created" and "updated"; no "published" date.
+                posted_at=to_utc_iso(job.get("created")),
             )
 
         logger.info(

@@ -54,4 +54,23 @@ def get_scrapers(settings: Settings | None = None) -> list[Scraper]:
         else:
             logger.warning("Not a Workday Careers URL: %s", url)
 
+    _check_duplicates(scrapers)
     return scrapers
+
+
+def _check_duplicates(scrapers: list[Scraper]) -> None:
+    # Postings are saved and closed per (source, company), so two scrapers for
+    # the same board would close each other's postings on every run.
+    seen: set[tuple[str, str | None]] = set()
+    duplicates: list[str] = []
+
+    for s in scrapers:
+        key = (s.source, s.company)
+        if key in seen:
+            duplicates.append(s.label)
+        seen.add(key)
+
+    if duplicates:
+        raise ValueError(
+            f"{CONFIG_PATH.name} has more than one entry for: {', '.join(duplicates)}"
+        )

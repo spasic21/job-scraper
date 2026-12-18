@@ -1,10 +1,11 @@
 import asyncio
 
+import httpx
 import pytest
 from pydantic import ValidationError
 
 from job_scraper.models import JobPosting, JobPostingCard
-from job_scraper.scrapers.dice import DiceScraper, _is_dice_url
+from job_scraper.scrapers.dice import DiceRedirectError, DiceScraper, _is_dice_url
 from job_scraper.scrapers.utility import add_posting
 
 BAD_URLS = [
@@ -136,3 +137,85 @@ def test_dice_list_drops_cards_not_on_dice():
     cards = asyncio.run(scraper._list(None))
 
     assert [c["guid"] for c in cards] == ["good"]
+
+
+# --- Dice redirects (#19) ---------------------------------------------------------
+
+
+def _redirecting(routes: dict[str, httpx.Response]) -> tuple[httpx.MockTransport, list[str]]:
+    """Serve `routes` by URL and record every URL requested."""
+    requested: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requested.append(str(request.url))
+        return routes.get(str(request.url), httpx.Response(404))
+
+    return httpx.MockTransport(handler), requested
+
+
+def _get(transport: httpx.MockTransport, url: str):
+    scraper = DiceScraper(["https://www.dice.com/jobs"])
+
+    async def run():
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await scraper._get_page(client, url)
+
+    return asyncio.run(run())
+
+
+def _redirect(location: str) -> httpx.Response:
+    return httpx.Response(302, headers={"location": location})
+
+
+def test_dice_follows_redirects_within_dice():
+    transport, requested = _redirecting(
+        {
+            "https://dice.com/job-detail/a": _redirect("https://www.dice.com/job-detail/a"),
+            # Relative Location headers resolve against the current URL.
+            "https://www.dice.com/job-detail/a": _redirect("/job-detail/b"),
+            "https://www.dice.com/job-detail/b": httpx.Response(200, text="ok"),
+        }
+    )
+
+    assert _get(transport, "https://dice.com/job-detail/a").text == "ok"
+    assert requested[-1] == "https://www.dice.com/job-detail/b"
+
+
+@pytest.mark.parametrize(
+    "location",
+    ["http://localhost:11434/api/tags", "http://www.dice.com/job-detail/a", "https://evil.example/"],
+)
+def test_dice_does_not_follow_redirects_off_dice(location):
+    transport, requested = _redirecting(
+        {"https://www.dice.com/job-detail/a": _redirect(location)}
+    )
+
+    with pytest.raises(DiceRedirectError, match="redirects off dice.com"):
+        _get(transport, "https://www.dice.com/job-detail/a")
+
+    assert requested == ["https://www.dice.com/job-detail/a"]
+
+
+def test_dice_stops_a_redirect_loop():
+    url = "https://www.dice.com/job-detail/a"
+    transport, requested = _redirecting({url: _redirect(url)})
+
+    with pytest.raises(DiceRedirectError, match="More than"):
+        _get(transport, url)
+
+    assert len(requested) == 6  # the first request plus 5 redirects
+
+
+def test_dice_detail_with_off_site_redirect_is_skipped():
+    transport, _ = _redirecting(
+        {"https://www.dice.com/job-detail/a": _redirect("http://localhost:11434/")}
+    )
+    scraper = DiceScraper(["https://www.dice.com/jobs"])
+
+    async def run():
+        async with httpx.AsyncClient(transport=transport) as client:
+            return await scraper._detail_or_empty(
+                client, "https://www.dice.com/job-detail/a", asyncio.Semaphore(1)
+            )
+
+    assert asyncio.run(run()) == {}

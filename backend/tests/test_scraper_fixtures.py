@@ -198,6 +198,7 @@ def test_workable_filters_and_department():
     assert p.location == "Remote, United States"
     assert p.remote is True
     assert p.description.startswith("Reports to:")
+    assert p.posted_at == "2026-09-14T17:23:29.005000+00:00"
 
 
 def test_workable_follows_next_page_token():
@@ -240,6 +241,8 @@ def test_workday():
     assert p.apply_url == f"{p.job_url}/apply"
     assert {"Java", "Python"} <= set(p.stack)
     assert p.description.startswith("NVIDIA has been transforming")
+    # startDate from the detail page; the listing only says "Posted 22 Days Ago"
+    assert p.posted_at == "2026-11-25T00:00:00+00:00"
 
 
 def test_dice():

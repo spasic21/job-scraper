@@ -121,3 +121,25 @@ class CoverLetter(BaseModel):
     unmatched_requirements: list[str] = Field(
         description="Job requirements the resume does not support. Empty list if all are covered."
     )
+
+
+class ScrapeStarted(BaseModel):
+    status: str
+
+
+class ScrapeSummary(BaseModel):
+    # Postings found per scraper label; -1 means that scraper failed.
+    scraped: dict[str, int]
+    new_postings: int
+    started: str
+    closed: int
+
+
+class AppliedUpdate(BaseModel):
+    applied: bool
+
+
+class AppliedState(BaseModel):
+    source: str
+    posting_id: str
+    applied: bool

@@ -85,3 +85,22 @@ def test_isolation_level_restored(raw_conn):
     migrate(raw_conn)
 
     assert raw_conn.isolation_level == before
+
+
+def test_description_fetched_at_is_backfilled_from_first_seen(raw_conn, monkeypatch):
+    monkeypatch.setattr(migrations, "MIGRATIONS", MIGRATIONS[:6])
+    migrate(raw_conn)
+    raw_conn.executemany(
+        "INSERT INTO postings (posting_id, source, company, title, job_url, "
+        "description, first_seen, last_seen) VALUES (?, 'workday', 'acme', 'Dev', "
+        "'https://x', ?, '2026-01-01', '2026-12-01')",
+        [("with", "Text"), ("empty", ""), ("none", None)],
+    )
+
+    monkeypatch.setattr(migrations, "MIGRATIONS", MIGRATIONS)
+    migrate(raw_conn)
+
+    rows = dict(
+        raw_conn.execute("SELECT posting_id, description_fetched_at FROM postings")
+    )
+    assert rows == {"with": "2026-01-01", "empty": None, "none": None}

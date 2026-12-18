@@ -23,6 +23,7 @@ DEFAULT_SEARCHES = ("java", "python", "react")
 MAX_PAGES = 10
 DETAIL_CONCURRENCY = 2
 NEXT_PUSH = "self.__next_f.push("
+MAX_REDIRECTS = 5
 
 # /jobs (filters only) or Dice's path-based keyword pages like /jobs/q-java-jobs.
 # robots.txt disallows only the query-string form: /jobs?q=...
@@ -80,6 +81,10 @@ def _job_posting_ld(page_html: str) -> dict[str, Any] | None:
 
     return None
 
+class DiceRedirectError(httpx.HTTPError):
+    """A Dice page redirected off dice.com, or redirected too many times."""
+
+
 def _is_dice_url(url: Any) -> bool:
     """detailsPageUrl comes from the search results and gets fetched, so only
     follow it to dice.com. Anything else could point the scraper at internal
@@ -122,11 +127,30 @@ class DiceScraper(BaseScraper):
         self.keywords = re.compile(rf"\b(?:{'|'.join(map(re.escape, searches))})\b", re.IGNORECASE)
 
     async def _get_page(self, client: httpx.AsyncClient, url: str) -> httpx.Response:
-        # Slower backoff than the API scrapers: these are HTML pages on a site
-        # that blocks aggressive clients.
-        return await request_with_retry(
-            client, "GET", url, headers=HEADERS, follow_redirects=True, min_wait=5, max_wait=60
-        )
+        # Redirects are followed by hand so each target gets the same dice.com
+        # check as detailsPageUrl; automatic redirects could lead anywhere.
+        for _ in range(MAX_REDIRECTS + 1):
+            try:
+                # Slower backoff than the API scrapers: these are HTML pages on
+                # a site that blocks aggressive clients.
+                return await request_with_retry(
+                    client, "GET", url, headers=HEADERS, follow_redirects=False, min_wait=5, max_wait=60
+                )
+            except httpx.HTTPStatusError as e:
+                # raise_for_status raises on 3xx too (not retried).
+                location = e.response.headers.get("location")
+
+                if not e.response.is_redirect or not location:
+                    raise
+
+                target = str(e.response.url.join(location))
+
+                if not _is_dice_url(target):
+                    raise DiceRedirectError(f"{url} redirects off dice.com to {target!r}") from None
+
+                url = target
+
+        raise DiceRedirectError(f"More than {MAX_REDIRECTS} redirects, last to {url}")
 
     async def _search_page(self, client: httpx.AsyncClient, url: str, page: int) -> dict[str, Any] | None:
         response = await self._get_page(client, _with_page(url, page))
@@ -152,8 +176,8 @@ class DiceScraper(BaseScraper):
         async with semaphore:
             try:
                 return await self._detail(client, url)
-            except httpx.HTTPError:
-                logger.warning("%s: detail fetch failed for %s", self.label, url)
+            except httpx.HTTPError as e:
+                logger.warning("%s: detail fetch failed for %s: %s", self.label, url, e)
 
                 return {}
 

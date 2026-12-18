@@ -180,10 +180,23 @@ def test_classify_skips_company_and_blanks():
     }
 
 
-def test_classify_keeps_first_role_as_title():
+def test_classify_joins_several_roles_into_the_title():
+    # #18: the second role used to land in location.
     out = classify(["Acme", "Backend Engineer", "Frontend Developer", "NYC"])
 
-    assert out["title"] == "Backend Engineer"
+    assert out["title"] == "Backend Engineer, Frontend Developer"
+    assert out["location"] == "NYC"
+
+
+def test_classify_extra_role_after_other_fields():
+    out = classify(["Acme", "Data Scientist", "Remote", "$120k", "ML Engineer"])
+
+    assert out == {
+        "title": "Data Scientist, ML Engineer",
+        "location": "Remote",
+        "employment": None,
+        "compensation": "$120k",
+    }
 
 
 # --- workday.parse_workday_url ---------------------------------------------------

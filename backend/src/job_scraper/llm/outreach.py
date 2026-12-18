@@ -1,4 +1,5 @@
 import logging
+from functools import lru_cache
 from pathlib import Path
 
 from docx import Document
@@ -93,6 +94,15 @@ def _load_resume(settings: Settings) -> str:
             f"Resume not found at {path}. Save it as UTF-8 text or set RESUME_PATH in .env."
         )
 
+    stat = path.stat()
+
+    return _read_resume(path, stat.st_mtime_ns, stat.st_size)
+
+
+# Parsing a .docx on every LLM request is slow. Keyed on modification time and
+# size, so editing the resume is picked up without a restart.
+@lru_cache(maxsize=4)
+def _read_resume(path: Path, mtime_ns: int, size: int) -> str:
     if path.suffix.lower() == ".docx":
         return _read_docx(path)
 

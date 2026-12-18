@@ -97,7 +97,9 @@ backend/
   src/job_scraper/
     scrapers/          # one class per source, plus registry.py and utility.py
     llm/               # Ollama client, extraction, digests, outreach
-    web/main.py        # FastAPI app and routes
+    services/scrape.py # scrape orchestration: run scrapers, save/close, LLM enrichment
+    web/main.py        # routes and create_app()
+    web/app.py         # server entry point: app = create_app()
     storage.py         # SQLite access (upserts, search, closing, applications)
     migrations.py      # numbered schema migrations
     models.py          # Pydantic models (JobPosting, JobDigest, ...)
@@ -156,7 +158,7 @@ emails and cover letters. **Keep it out of git**: it's listed in
 Run the dev server:
 
 ```bash
-uv run fastapi dev src/job_scraper/web/main.py
+uv run fastapi dev
 ```
 
 The API is served at `http://localhost:8000` (interactive docs at `/docs`).

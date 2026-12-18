@@ -4,6 +4,7 @@ import httpx
 import pytest
 
 from job_scraper.config import Settings
+from job_scraper.scrapers import registry
 from job_scraper.scrapers.base import BaseScraper, Scraper, get_json, request_with_retry
 from job_scraper.scrapers.registry import get_scrapers
 
@@ -117,6 +118,33 @@ def test_labels_are_unchanged(scrapers):
     assert by_source["peraton"] == "peraton/peraton"
     assert by_source["workable"] == "workable/ottimate"
     assert by_source["workday"] == "workday/nvidia"
+
+
+def test_no_two_scrapers_share_a_source_and_company(scrapers):
+    keys = [(s.source, s.company) for s in scrapers]
+    assert len(keys) == len(set(keys))
+
+
+def test_duplicate_entries_are_rejected(tmp_path, monkeypatch):
+    config = tmp_path / "companies.yaml"
+    config.write_text(
+        """
+workable:
+  - id: abc
+    company: tiger-analytics
+    filters:
+      departments: [Data Science]
+  - id: abc
+    company: tiger-analytics
+    filters:
+      departments: [Data Science, MLE]
+""",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr(registry, "CONFIG_PATH", config)
+
+    with pytest.raises(ValueError, match="workable/tiger-analytics"):
+        get_scrapers(Settings(_env_file=None))
 
 
 def test_closing_and_known_ids_flags(scrapers):

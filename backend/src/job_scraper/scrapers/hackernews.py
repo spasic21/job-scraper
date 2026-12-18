@@ -37,8 +37,11 @@ def classify(segments: list[str]) -> dict:
 
         if out["compensation"] is None and SALARY.search(s):
             out["compensation"] = s
-        elif out["title"] is None and ROLE.search(s):
-            out["title"] = s
+        elif ROLE.search(s):
+            # Headers often list several roles; keep them all in the title so
+            # title searches find each one, rather than letting the second fall
+            # through to location.
+            out["title"] = s if out["title"] is None else f"{out['title']}, {s}"
         elif out["employment"] is None and EMPLOYMENT.search(s):
             out["employment"] = s
         elif out["location"] is None:

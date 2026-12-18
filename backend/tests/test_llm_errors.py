@@ -176,11 +176,12 @@ def test_batch_skips_bad_output_and_continues(monkeypatch):
 
     monkeypatch.setattr(extraction, "extract_one", flaky)
 
+    async def save(pid, _):
+        saved.append(pid)
+
     out = asyncio.run(
         extraction.extract_batch(
-            _llm(),
-            {"1": "Acme", "2": "bad", "3": "Globex"},
-            on_result=lambda pid, _: saved.append(pid),
+            _llm(), {"1": "Acme", "2": "bad", "3": "Globex"}, on_result=save
         )
     )
 

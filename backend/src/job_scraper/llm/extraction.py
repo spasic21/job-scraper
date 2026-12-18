@@ -1,6 +1,6 @@
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 
 from tenacity import (
     retry,
@@ -68,7 +68,7 @@ async def extract_one(llm: LLM, text: str) -> ExtractedPosting:
 async def extract_batch(
     llm: LLM,
     texts: dict[str, str],
-    on_result: Callable[[str, ExtractedPosting], None] | None,
+    on_result: Callable[[str, ExtractedPosting], Awaitable[None]] | None,
     concurrency: int = 2,
 ) -> dict[str, ExtractedPosting]:
     """Extract each posting, skipping failures. Never raises for LLM errors.
@@ -100,7 +100,7 @@ async def extract_batch(
         out[posting_id] = extracted
 
         if on_result:
-            on_result(posting_id, extracted)
+            await on_result(posting_id, extracted)
 
     results = await asyncio.gather(
         *(bounded(pid, t) for pid, t in texts.items()), return_exceptions=True

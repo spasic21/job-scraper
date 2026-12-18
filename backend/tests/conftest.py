@@ -14,7 +14,7 @@ from job_scraper.llm.client import LLM
 from job_scraper.migrations import migrate
 from job_scraper.models import JobPosting
 from job_scraper.web.deps import get_db, get_http, get_llm
-from job_scraper.web.main import app
+from job_scraper.web.main import create_app
 
 
 class _NoOllama:
@@ -49,12 +49,17 @@ def posting():
 
 
 @pytest.fixture
-def client(conn):
+def app():
+    # A fresh app per test, so overrides and middleware don't leak between tests.
+    return create_app(get_settings())
+
+
+@pytest.fixture
+def client(app, conn):
     # lifespan doesn't run under TestClient (no `with`), so provide the clients
     # it would have created.
     app.dependency_overrides[get_db] = lambda: conn
     app.dependency_overrides[get_llm] = lambda: LLM(_NoOllama(), get_settings())
     app.dependency_overrides[get_http] = lambda: None
     # TestClient's default host, "testserver", isn't in allowed_hosts
-    yield TestClient(app, base_url="http://localhost")
-    app.dependency_overrides.clear()
+    return TestClient(app, base_url="http://localhost")

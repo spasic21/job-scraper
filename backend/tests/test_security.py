@@ -2,7 +2,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from job_scraper import storage
-from job_scraper.web.main import app
+from job_scraper.config import Settings
+from job_scraper.web.deps import get_db
+from job_scraper.web.main import create_app
 
 
 def test_no_cors_header_for_foreign_origin(client):
@@ -12,7 +14,7 @@ def test_no_cors_header_for_foreign_origin(client):
     assert "access-control-allow-origin" not in res.headers
 
 
-def test_unknown_host_rejected(conn):
+def test_unknown_host_rejected(app):
     # DNS rebinding: evil.example resolves to 127.0.0.1 but keeps its Host header
     evil = TestClient(app, base_url="http://evil.example")
 
@@ -43,3 +45,29 @@ def test_cross_site_read_allowed(client):
     res = client.get("/postings", headers={"Sec-Fetch-Site": "cross-site"})
 
     assert res.status_code == 200
+
+
+def test_allowed_hosts_come_from_the_settings_given(conn):
+    app = create_app(Settings(_env_file=None, allowed_hosts=["jobs.internal"]))
+    app.dependency_overrides[get_db] = lambda: conn
+
+    assert (
+        TestClient(app, base_url="http://jobs.internal").get("/postings").status_code
+        == 200
+    )
+    assert (
+        TestClient(app, base_url="http://localhost").get("/postings").status_code == 400
+    )
+
+
+def test_cors_origins_come_from_the_settings_given(conn):
+    origin = "http://localhost:5173"
+    app = create_app(Settings(_env_file=None, cors_origins=[origin]))
+    app.dependency_overrides[get_db] = lambda: conn
+    client = TestClient(app, base_url="http://localhost")
+
+    allowed = client.get("/postings", headers={"Origin": origin})
+    other = client.get("/postings", headers={"Origin": "https://evil.example"})
+
+    assert allowed.headers["access-control-allow-origin"] == origin
+    assert "access-control-allow-origin" not in other.headers

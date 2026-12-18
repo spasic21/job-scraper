@@ -114,7 +114,7 @@ def test_client_disconnect_does_not_cancel_job():
 # --- /scrape endpoint -----------------------------------------------------------
 
 
-def test_background_scrape_returns_202(client, monkeypatch):
+def test_background_scrape_returns_202(app, client, monkeypatch):
     started: list[tuple] = []
     monkeypatch.setattr(
         main, "scrape_job", SimpleNamespace(start=lambda *args: started.append(args))
@@ -124,10 +124,11 @@ def test_background_scrape_returns_202(client, monkeypatch):
 
     assert res.status_code == 202
     assert res.json() == {"status": "Scrape started in background."}
-    # Started with the app's shared clients (get_http, get_llm)
-    [(http, llm)] = started
+    # Started with the app's shared clients (get_http, get_llm) and settings
+    [(http, llm, settings)] = started
     assert http is None  # conftest's stand-in for the shared httpx client
     assert isinstance(llm, LLM)
+    assert settings is app.state.settings
 
 
 def test_scrape_while_running_returns_409(client, monkeypatch):
@@ -147,7 +148,7 @@ def test_scrape_while_running_returns_409(client, monkeypatch):
 def test_scrape_wait_returns_summary(client, monkeypatch):
     summary = {"scraped": {"lever/acme": 3}, "new_postings": 1, "started": "t", "closed": 0}
 
-    async def fake_scrape(http, llm):
+    async def fake_scrape(http, llm, settings):
         return summary
 
     monkeypatch.setattr(main, "scrape_job", ExclusiveJob("scrape", fake_scrape))

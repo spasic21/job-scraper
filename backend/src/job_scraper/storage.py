@@ -16,21 +16,13 @@ DB_PATH = BACKEND_DIR / "jobs.db"
 LEGACY_DB_PATH = BACKEND_DIR / "stories.db"
 
 
-SELECT_NEW_POSTINGS = """
-SELECT posting_id, source, company, title, description, compensation,
-    job_url, apply_url, location, stack, remote, workplace_type
-FROM postings
-WHERE first_seen > ?
-ORDER BY company, title
-"""
-
 POSTINGS_UPSERT = """
 INSERT INTO postings (
     posting_id, source, company, title, job_url, apply_url,
     description, compensation, location, stack, remote, workplace_type,
-    posted_at, first_seen, last_seen
+    posted_at, description_fetched_at, first_seen, last_seen
 )
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT(source, posting_id) DO UPDATE SET
     company         = excluded.company,
     title           = excluded.title,
@@ -38,6 +30,9 @@ ON CONFLICT(source, posting_id) DO UPDATE SET
     apply_url       = excluded.apply_url,
     -- A failed detail fetch arrives as NULL; keep the stored description.
     description     = COALESCE(excluded.description, postings.description),
+    description_fetched_at = COALESCE(
+        excluded.description_fetched_at, postings.description_fetched_at
+    ),
     compensation    = COALESCE(excluded.compensation, postings.compensation),
     location        = excluded.location,
     stack           = excluded.stack,
@@ -76,6 +71,16 @@ ON CONFLICT(source, posting_id) DO UPDATE SET
 """
 
 
+LIKE = "LIKE ? ESCAPE '\\'"
+
+
+def _contains(term: str) -> str:
+    """A LIKE pattern matching `term` anywhere, with its own % and _ literal."""
+    escaped = term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    return f"%{escaped}%"
+
+
 def _parse_row[T: BaseModel](model: type[T], row: sqlite3.Row) -> T:
     data = dict(row)
     data["stack"] = json.loads(data.get("stack") or "[]")
@@ -91,7 +96,12 @@ def search_postings(
     remote_only: bool = False,
     source: str | None = None,
     since: str | None = None,
+    limit: int | None = None,
+    offset: int = 0,
 ) -> list[JobPostingCard]:
+    """Search open (or applied) postings. Terms are substrings, matched
+    case-insensitively (SQLite's LIKE ignores ASCII case) and literally: `%` and
+    `_` in a term are not wildcards. Without `limit`, returns every match."""
     clauses: list[str] = []
     clauses.append(
         "((p.closed_at IS NULL AND p.dismissed_at IS NULL) OR COALESCE(a.applied, 0) = 1)"
@@ -100,19 +110,19 @@ def search_postings(
     params: list = []
 
     if title_include:
-        ors = " OR ".join("LOWER(p.title) LIKE ?" for _ in title_include)
+        ors = " OR ".join(f"p.title {LIKE}" for _ in title_include)
         clauses.append(f"({ors})")
-        params.extend(f"%{t.lower()}%" for t in title_include)
+        params.extend(_contains(t) for t in title_include)
 
     if title_exclude:
         for term in title_exclude:
-            clauses.append("LOWER(p.title) NOT LIKE ?")
-            params.append(f"%{term.lower()}%")
+            clauses.append(f"p.title NOT {LIKE}")
+            params.append(_contains(term))
 
     if description_include:
-        ors = " OR ".join("LOWER(p.description) LIKE ?" for _ in description_include)
+        ors = " OR ".join(f"p.description {LIKE}" for _ in description_include)
         clauses.append(f"({ors})")
-        params.extend(f"%{d.lower()}%" for d in description_include)
+        params.extend(_contains(d) for d in description_include)
 
     if remote_only:
         clauses.append("p.remote = 1")
@@ -135,8 +145,13 @@ def search_postings(
         LEFT JOIN applications a
             ON a.source = p.source AND a.posting_id = p.posting_id
         {where}
-        ORDER BY p.company, p.title
+        ORDER BY p.company, p.title, p.source, p.posting_id
     """
+
+    # The order ends on the primary key, so pages never overlap or skip rows.
+    if limit is not None or offset:
+        sql += " LIMIT ? OFFSET ?"
+        params.extend([-1 if limit is None else limit, offset])
 
     cursor = conn.execute(sql, params)
 
@@ -236,6 +251,7 @@ def save_postings(conn: sqlite3.Connection, postings: list[JobPosting]) -> None:
             posting.remote,
             posting.workplace_type,
             posting.posted_at,
+            timestamp if posting.description else None,
             timestamp,
             timestamp,
         )
@@ -246,10 +262,10 @@ def save_postings(conn: sqlite3.Connection, postings: list[JobPosting]) -> None:
         conn.executemany(POSTINGS_UPSERT, rows)
 
 
-def new_posting_since(conn: sqlite3.Connection, timestamp: str) -> list[JobPosting]:
-    cursor = conn.execute(SELECT_NEW_POSTINGS, (timestamp,))
-
-    return [_parse_row(JobPosting, row) for row in cursor.fetchall()]
+def count_new_since(conn: sqlite3.Connection, timestamp: str) -> int:
+    return conn.execute(
+        "SELECT COUNT(*) FROM postings WHERE first_seen > ?", (timestamp,)
+    ).fetchone()[0]
 
 
 def get_extractions(
@@ -343,6 +359,18 @@ def get_digest(
     return JobDigest.model_validate_json(row["digest"])
 
 
+def fill_compensation(
+    conn: sqlite3.Connection, source: str, posting_id: str, compensation: str
+) -> None:
+    """Set a posting's compensation unless the scraper already found one."""
+    with conn:
+        conn.execute(
+            "UPDATE postings SET compensation = ? "
+            "WHERE source = ? AND posting_id = ? AND compensation IS NULL",
+            (compensation, source, posting_id),
+        )
+
+
 def save_digest(
     conn: sqlite3.Connection,
     source: str,
@@ -431,16 +459,44 @@ def close_stale(
 
 
 def ids_with_description(
-    conn: sqlite3.Connection, source: str, company: str | None
+    conn: sqlite3.Connection,
+    source: str,
+    company: str | None,
+    max_age_days: int = 30,
+    refresh_limit: int = 3,
 ) -> frozenset[str]:
-    sql = (
-        "SELECT posting_id FROM postings WHERE source = ? "
-        "AND description IS NOT NULL AND description != ''"
-    )
+    """Postings whose stored description is recent enough to skip re-fetching.
+
+    Up to `refresh_limit` open postings with a description older than
+    `max_age_days` are left out (oldest first), so a few are re-fetched each run
+    and edited postings eventually update. The limit is small because Workday
+    detail requests are rate-limited (5 s apart, see workday.py).
+    """
+    where = "source = ? AND description IS NOT NULL AND description != ''"
     params: list = [source]
 
     if company is not None:
-        sql += " AND company = ?"
+        where += " AND company = ?"
         params.append(company)
 
-    return frozenset(row[0] for row in conn.execute(sql, params))
+    known = {
+        row[0]
+        for row in conn.execute(
+            f"SELECT posting_id FROM postings WHERE {where}", params
+        )
+    }
+
+    # Closed and dismissed postings aren't shown, so don't spend requests on them.
+    cutoff = (datetime.now(UTC) - timedelta(days=max_age_days)).isoformat()
+    stale = conn.execute(
+        f"""
+        SELECT posting_id FROM postings
+        WHERE {where} AND closed_at IS NULL AND dismissed_at IS NULL
+            AND (description_fetched_at IS NULL OR description_fetched_at < ?)
+        ORDER BY description_fetched_at
+        LIMIT ?
+        """,
+        [*params, cutoff, refresh_limit],
+    )
+
+    return frozenset(known - {row[0] for row in stale})

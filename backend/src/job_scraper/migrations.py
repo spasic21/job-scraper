@@ -100,6 +100,25 @@ def _006_drop_stories(conn: sqlite3.Connection) -> None:
         conn.execute("DROP TABLE stories")
 
 
+def _007_description_fetched_at(conn: sqlite3.Connection) -> None:
+    # When the stored description was last fetched, so stale ones can be
+    # refreshed (#20). Existing descriptions get first_seen: the oldest they can
+    # be. The per-run refresh cap spreads the resulting backlog over many runs.
+    conn.execute("ALTER TABLE postings ADD COLUMN description_fetched_at TEXT")
+    conn.execute("""
+        UPDATE postings SET description_fetched_at = first_seen
+        WHERE description IS NOT NULL AND description != ''
+    """)
+
+
+def _008_posting_indexes(conn: sqlite3.Connection) -> None:
+    # Every scrape filters on these: close_unseen/close_stale on last_seen and
+    # closed_at, the new-postings count on first_seen.
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_postings_last_seen ON postings(last_seen)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_postings_closed_at ON postings(closed_at)")
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_postings_first_seen ON postings(first_seen)")
+
+
 MIGRATIONS: list[Migration] = [
     _001_initial,
     _002_applications,
@@ -107,6 +126,8 @@ MIGRATIONS: list[Migration] = [
     _004_posting_visibility,
     _005_posted_at,
     _006_drop_stories,
+    _007_description_fetched_at,
+    _008_posting_indexes,
 ]
 
 

@@ -26,7 +26,7 @@ class Scraper(Protocol):
     closes_unseen: bool
     # True if run_scrape should set known_ids before fetch().
     wants_known_ids: bool
-    # posting_ids that already have a stored description.
+    # posting_ids that already have a recent stored description.
     known_ids: frozenset[str]
 
     @property

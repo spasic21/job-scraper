@@ -22,7 +22,7 @@ build-backend = "uv_build"
 
 [tool.fastapi]
 # Let's `uv run fastapi dev` find the app without a path.
-entrypoint = "job_scraper.web.main:app"
+entrypoint = "job_scraper.web.app:app"
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]

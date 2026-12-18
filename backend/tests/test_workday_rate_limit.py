@@ -17,7 +17,7 @@ from job_scraper.scrapers.workday import (
     WorkdayScraper,
     parse_workday_url,
 )
-from job_scraper.web import main
+from job_scraper.services import scrape as scrape_service
 
 
 @pytest.fixture(autouse=True)
@@ -187,6 +187,88 @@ def test_ids_with_description(conn):
     assert storage.ids_with_description(conn, "workday", None) == {"acme_1", "globex_1"}
 
 
+# --- description refresh (#20) ------------------------------------------------------
+
+
+def _fetched_days_ago(conn, posting_id: str, days: int) -> None:
+    when = (datetime.now(UTC) - timedelta(days=days)).isoformat()
+    conn.execute(
+        "UPDATE postings SET description_fetched_at = ? WHERE posting_id = ?",
+        (when, posting_id),
+    )
+    conn.commit()
+
+
+def _fetched_at(conn, posting_id: str) -> str | None:
+    return conn.execute(
+        "SELECT description_fetched_at FROM postings WHERE posting_id = ?",
+        (posting_id,),
+    ).fetchone()[0]
+
+
+def test_old_description_is_refetched_and_recent_one_skipped(conn):
+    storage.save_postings(
+        conn,
+        [
+            _posting(posting_id="acme_old", description="Text"),
+            _posting(posting_id="acme_new", description="Text"),
+        ],
+    )
+    _fetched_days_ago(conn, "acme_old", 31)
+    _fetched_days_ago(conn, "acme_new", 29)
+
+    assert storage.ids_with_description(conn, "workday", "acme") == {"acme_new"}
+
+
+def test_refresh_is_capped_per_run_oldest_first(conn):
+    storage.save_postings(
+        conn, [_posting(posting_id=f"acme_{i}", description="Text") for i in range(5)]
+    )
+    for i in range(5):
+        _fetched_days_ago(conn, f"acme_{i}", 40 + i)  # acme_4 is the oldest
+
+    known = storage.ids_with_description(conn, "workday", "acme", refresh_limit=2)
+
+    assert known == {"acme_0", "acme_1", "acme_2"}
+
+
+def test_closed_and_dismissed_postings_are_not_refreshed(conn):
+    storage.save_postings(
+        conn,
+        [
+            _posting(posting_id=f"acme_{name}", description="Text")
+            for name in ("closed", "dismissed", "open")
+        ],
+    )
+    for name in ("closed", "dismissed", "open"):
+        _fetched_days_ago(conn, f"acme_{name}", 60)
+    conn.execute("UPDATE postings SET closed_at = 'x' WHERE posting_id = 'acme_closed'")
+    conn.execute(
+        "UPDATE postings SET dismissed_at = 'x' WHERE posting_id = 'acme_dismissed'"
+    )
+    conn.commit()
+
+    known = storage.ids_with_description(conn, "workday", "acme", refresh_limit=1)
+
+    assert known == {"acme_closed", "acme_dismissed"}
+
+
+def test_fetched_at_is_set_with_a_description_and_kept_without_one(conn):
+    storage.save_postings(conn, [_posting(posting_id="acme_none", description=None)])
+    assert _fetched_at(conn, "acme_none") is None
+
+    storage.save_postings(conn, [_posting(description="Text")])
+    _fetched_days_ago(conn, "acme_1", 40)
+    old = _fetched_at(conn, "acme_1")
+
+    # A skipped or failed detail fetch arrives without a description.
+    storage.save_postings(conn, [_posting(description=None)])
+    assert _fetched_at(conn, "acme_1") == old
+
+    storage.save_postings(conn, [_posting(description="Edited")])
+    assert _fetched_at(conn, "acme_1") > old
+
+
 def _age_all(conn, days: int) -> None:
     old = (datetime.now(UTC) - timedelta(days=days)).isoformat()
     conn.execute("UPDATE postings SET last_seen = ?", (old,))
@@ -278,13 +360,13 @@ def test_run_scrape_does_not_close_postings_of_a_failed_scraper(conn, monkeypatc
         _WorkdayLike("workday", "acme", error=WorkdayRateLimitedError("429")),
         _Scraper("lever", "loft"),  # succeeds, but no longer lists lever_1
     ]
-    monkeypatch.setattr(main, "get_scrapers", lambda: scrapers)
+    monkeypatch.setattr(scrape_service, "get_scrapers", lambda settings: scrapers)
     monkeypatch.setattr(storage, "get_connection", lambda: _KeepOpen(conn))
 
     async def scrape():
         async with httpx.AsyncClient() as http:
             # No Hacker News scraper here, so the LLM is never used.
-            return await main.run_scrape(http, llm=None)
+            return await scrape_service.run_scrape(http, llm=None)
 
     result = asyncio.run(scrape())
 

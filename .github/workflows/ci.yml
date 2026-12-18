@@ -54,14 +54,10 @@ jobs:
       - name: Install
         run: npm ci
       - name: API types are up to date
-        # src/types/api.ts is generated from the running backend; fail if
-        # someone changed a backend model or route without `npm run gen:api`.
-        # All settings have defaults, so the backend starts without a .env.
+        # src/types/api.ts is generated from the backend's schema (no server
+        # needed); fail if someone changed a model or route without
+        # `npm run gen:api`.
         run: |
-          (cd ../backend && uv sync --locked && uv run fastapi run --port 8000 > /tmp/backend.log 2>&1 &)
-          curl -sf --retry 30 --retry-connrefused --retry-delay 1 \
-            http://localhost:8000/openapi.json > /dev/null \
-            || { cat /tmp/backend.log; exit 1; }
           npm run gen:api
           git diff --exit-code -- src/types/api.ts
       - name: Lint

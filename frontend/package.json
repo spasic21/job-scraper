@@ -8,7 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "preview": "vite preview",
-    "gen:api": "openapi-typescript http://localhost:8000/openapi.json --output src/types/api.ts"
+    "gen:api": "uv run --project ../backend python ../backend/scripts/export_openapi.py node_modules/.tmp/openapi.json && openapi-typescript node_modules/.tmp/openapi.json --output src/types/api.ts"
   },
   "dependencies": {
     "@fortawesome/fontawesome-svg-core": "^7.3.1",

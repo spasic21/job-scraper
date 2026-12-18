@@ -137,6 +137,24 @@ def truncate(text: str, max_chars: int, what: str) -> str:
     return text
 
 
+# Untrusted text (scraped postings, model output derived from them) goes inside
+# a tag. Angle brackets in it become same-length look-alikes so it can't open
+# or close a prompt tag. Lengths don't change, so budget math stays correct.
+_NEUTRALIZE = str.maketrans({"<": "‹", ">": "›", "＜": "‹", "＞": "›"})
+
+
+def wrap_untrusted(tag: str, text: str) -> str:
+    """`<tag>\\n{text}\\n</tag>` with angle brackets in `text` neutralized."""
+
+    return f"<{tag}>\n{text.translate(_NEUTRALIZE)}\n</{tag}>"
+
+
+def wrap_overhead(tag: str) -> int:
+    """Characters wrap_untrusted adds around the text, for budget math."""
+
+    return len(wrap_untrusted(tag, ""))
+
+
 def _warn_if_context_full(response: Any, what: str, num_ctx: int) -> None:
     # A safety net for the character estimate, using Ollama's real token counts.
     # prompt_eval_count is the full prompt length even when a cached prefix is

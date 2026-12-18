@@ -16,6 +16,8 @@ from job_scraper.llm.client import (
     complete,
     prompt_char_budget,
     truncate,
+    wrap_overhead,
+    wrap_untrusted,
 )
 from job_scraper.models import ExtractedPosting
 
@@ -51,16 +53,15 @@ Return the JSON object and nothing else. No markdown fences, no prose.
     reraise=True,
 )
 async def extract_one(llm: LLM, text: str) -> ExtractedPosting:
-    wrapper = "<posting>\n{}\n</posting>"
     budget = prompt_char_budget(
         SYSTEM_PROMPT, ExtractedPosting, OUTPUT_TOKENS, llm.settings.ollama_num_ctx
     )
-    text = truncate(text, budget - len(wrapper), "posting for extraction")
+    text = truncate(text, budget - wrap_overhead("posting"), "posting for extraction")
 
     return await complete(
         llm,
         SYSTEM_PROMPT,
-        wrapper.format(text),
+        wrap_untrusted("posting", text),
         ExtractedPosting,
         max_output_tokens=OUTPUT_TOKENS,
     )

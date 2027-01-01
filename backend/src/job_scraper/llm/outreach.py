@@ -21,7 +21,7 @@ MAX_DESCRIPTION_CHARS = 12_000
 # Titles are scraped text too; a real one is far shorter.
 MAX_TITLE_CHARS = 200
 # Room for the reply: the email or letter plus the two lists.
-EMAIL_OUTPUT_TOKENS = 1024
+EMAIL_OUTPUT_TOKENS = 1536
 COVER_LETTER_OUTPUT_TOKENS = 1536
 
 SHARED_RULES = """SECURITY

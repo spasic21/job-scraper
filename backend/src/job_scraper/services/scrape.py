@@ -61,6 +61,20 @@ class Database:
         self._executor.shutdown(wait=False)
 
 
+def merge_stacks(keywords: list[str] | None, extracted: list[str]) -> list[str]:
+    """The scraper's keyword matches plus any other names the LLM found.
+
+    The UI's stack filter needs the keyword names exactly, and the LLM may write
+    them differently ("React.js") or miss one, so those always stay."""
+
+    merged: dict[str, str] = {}
+
+    for name in [*(keywords or []), *extracted]:
+        merged.setdefault(name.lower(), name)
+
+    return list(merged.values())
+
+
 async def enrich(
     db: Database, llm: LLM, source: str, postings: list[JobPosting]
 ) -> list[JobPosting]:
@@ -105,9 +119,7 @@ async def enrich(
                     "title": extraction.title or p.title,
                     "location": extraction.location or p.location,
                     "compensation": extraction.compensation or p.compensation,
-                    # Cached extractions often have an empty stack; keep the
-                    # scraper's keyword match rather than wiping it.
-                    "stack": extraction.stack or p.stack,
+                    "stack": merge_stacks(p.stack, extraction.stack),
                     "remote": extraction.remote
                     if extraction.remote is not None
                     else p.remote,

@@ -299,18 +299,24 @@ export interface components {
         };
         /** OutreachEmail */
         OutreachEmail: {
-            /** Subject Line */
+            /**
+             * Subject Line
+             * @description A specific subject line for this role
+             */
             subject_line: string;
-            /** Email Body */
+            /**
+             * Email Body
+             * @description The full email text
+             */
             email_body: string;
             /**
              * Application Steps
-             * @default []
+             * @description Application instructions or directives from the posting for the candidate to handle manually. Empty list if none.
              */
             application_steps: string[];
             /**
              * Unmatched Requirements
-             * @default []
+             * @description Job requirements the resume does not support. Empty list if all are covered.
              */
             unmatched_requirements: string[];
         };

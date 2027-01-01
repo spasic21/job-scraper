@@ -351,6 +351,8 @@ def get_extractions(
         data = dict(row)
         posting_id = data.pop("posting_id")
         data["stack"] = json.loads(data["stack"] or "[]")
+        # The column is nullable, the model field isn't. NULL means not a job post.
+        data["is_job_posting"] = bool(data["is_job_posting"])
         out[posting_id] = ExtractedPosting(**data)
 
     return out

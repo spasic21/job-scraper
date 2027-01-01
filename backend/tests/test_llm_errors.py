@@ -3,6 +3,7 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
+from factories import make_extraction
 from ollama import ResponseError
 from tenacity import wait_none
 
@@ -70,18 +71,27 @@ def test_complete_includes_ollama_reason(monkeypatch):
         _complete_with(monkeypatch, FakeOllama(error=error))
 
 
-@pytest.mark.parametrize("content", ["", "not json", '{"stack": "not a list"}'])
+@pytest.mark.parametrize(
+    "content",
+    [
+        "",
+        "not json",
+        make_extraction().model_dump_json().replace("[]", '"not a list"'),
+        # Skipped fields must fail, not be filled in with defaults
+        '{"company": "Acme", "stack": ["Python"]}',
+    ],
+)
 def test_complete_rejects_bad_output(monkeypatch, content):
     with pytest.raises(LLMResponseError):
         _complete_with(monkeypatch, FakeOllama(content=content))
 
 
 def test_complete_returns_parsed_model(monkeypatch):
-    result = _complete_with(
-        monkeypatch, FakeOllama(content='{"company": "Acme", "stack": ["Python"]}')
-    )
+    expected = make_extraction(company="Acme", stack=["Python"])
 
-    assert result == ExtractedPosting(company="Acme", stack=["Python"])
+    result = _complete_with(monkeypatch, FakeOllama(content=expected.model_dump_json()))
+
+    assert result == expected
 
 
 # --- API: errors become 503 / 504 / 502 with a useful message ----------------
@@ -172,7 +182,7 @@ def test_batch_skips_bad_output_and_continues(monkeypatch):
         if text == "bad":
             raise LLMResponseError("bad output")
 
-        return ExtractedPosting(company=text)
+        return make_extraction(company=text)
 
     monkeypatch.setattr(extraction, "extract_one", flaky)
 
@@ -201,7 +211,7 @@ def _count_complete_calls(monkeypatch, errors: list[BaseException]) -> list[int]
         if errors:
             raise errors.pop(0)
 
-        return ExtractedPosting(company="Acme")
+        return make_extraction(company="Acme")
 
     monkeypatch.setattr(extraction, "complete", fake_complete)
 

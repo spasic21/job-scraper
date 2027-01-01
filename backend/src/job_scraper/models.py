@@ -60,16 +60,29 @@ class JobPosting(JobPostingCard):
     apply_url: OptionalHttpUrlStr = None
 
 
-# Model to represent the extracted posting data extracted with an llm
+# Model to represent the extracted posting data extracted with an llm.
+# No defaults: small models skip fields the schema doesn't mark as required.
 class ExtractedPosting(BaseModel):
-    is_job_posting: bool | None = True
-    company: str | None = None
-    title: str | None = None
-    location: str | None = None
-    employment: str | None = None
-    compensation: str | None = None
-    stack: list[str] = []
-    remote: bool | None = None
+    is_job_posting: bool = Field(
+        description="True if a company or person is offering a role, otherwise false"
+    )
+    company: str | None = Field(description="Hiring company name, null if not stated")
+    title: str | None = Field(description="Job title, null if not stated")
+    location: str | None = Field(
+        description="Job location as written, null if not stated"
+    )
+    employment: str | None = Field(
+        description="Employment type, e.g. 'full-time' or 'contract', null if not stated"
+    )
+    compensation: str | None = Field(
+        description="Pay as written, including equity, null if not stated"
+    )
+    stack: list[str] = Field(
+        description="Technology names mentioned: languages, frameworks, databases. Empty list if none."
+    )
+    remote: bool | None = Field(
+        description="True if remote work is offered, false if not, null if not stated"
+    )
 
 
 # Model to represent the llm-generated digest of a posting's description
@@ -105,10 +118,14 @@ class JobPostingDetail(JobPosting):
 
 
 class OutreachEmail(BaseModel):
-    subject_line: str
-    email_body: str
-    application_steps: list[str] = []
-    unmatched_requirements: list[str] = []
+    subject_line: str = Field(description="A specific subject line for this role")
+    email_body: str = Field(description="The full email text")
+    application_steps: list[str] = Field(
+        description="Application instructions or directives from the posting for the candidate to handle manually. Empty list if none."
+    )
+    unmatched_requirements: list[str] = Field(
+        description="Job requirements the resume does not support. Empty list if all are covered."
+    )
 
 
 class CoverLetter(BaseModel):

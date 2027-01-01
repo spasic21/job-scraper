@@ -4,6 +4,7 @@ import logging
 from types import SimpleNamespace
 
 import pytest
+from factories import make_extraction
 
 from job_scraper.config import get_settings
 from job_scraper.llm import digest, extraction, outreach
@@ -18,7 +19,7 @@ from job_scraper.llm.client import (
     wrap_overhead,
     wrap_untrusted,
 )
-from job_scraper.models import CoverLetter, ExtractedPosting, JobDigest
+from job_scraper.models import CoverLetter, ExtractedPosting, JobDigest, OutreachEmail
 
 settings = get_settings()
 
@@ -45,7 +46,7 @@ COVER_LETTER_JSON = json.dumps(
     }
 )
 DIGEST_JSON = DIGEST.model_dump_json()
-EXTRACTED_JSON = ExtractedPosting().model_dump_json()
+EXTRACTED_JSON = make_extraction().model_dump_json()
 
 
 class RecordingOllama:
@@ -204,6 +205,14 @@ def test_format_still_gets_the_full_schema(fake):
     asyncio.run(complete(f.llm, "system", "user", ExtractedPosting))
 
     assert f.calls[0]["format"] == ExtractedPosting.model_json_schema()
+
+
+@pytest.mark.parametrize(
+    "model", [ExtractedPosting, JobDigest, OutreachEmail, CoverLetter]
+)
+def test_every_llm_field_is_required(model):
+    # Small models skip optional fields.
+    assert set(model.model_json_schema()["required"]) == set(model.model_fields)
 
 
 # --- warnings ------------------------------------------------------------------

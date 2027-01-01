@@ -5,9 +5,9 @@ import asyncio
 import threading
 
 import httpx
+from factories import make_extraction
 
 from job_scraper import storage
-from job_scraper.models import ExtractedPosting
 from job_scraper.scrapers.base import BaseScraper
 from job_scraper.scrapers.hackernews import HackernewsScraper
 from job_scraper.services import scrape
@@ -50,8 +50,8 @@ def test_enrich_uses_the_source_it_is_given(conn, posting, monkeypatch):
         conn,
         "ashby",
         {
-            posting.posting_id: ExtractedPosting(
-                is_job_posting=True, company="Acme Corp", title="Staff Engineer"
+            posting.posting_id: make_extraction(
+                company="Acme Corp", title="Staff Engineer"
             )
         },
     )
@@ -73,7 +73,7 @@ def test_enrich_keeps_the_scraper_stack_when_extraction_has_none(
     storage.save_extractions(
         conn,
         "ashby",
-        {posting.posting_id: ExtractedPosting(is_job_posting=True, stack=[])},
+        {posting.posting_id: make_extraction(stack=[])},
     )
 
     async def no_llm(llm, texts, on_result):
@@ -86,11 +86,11 @@ def test_enrich_keeps_the_scraper_stack_when_extraction_has_none(
     assert out.stack == ["Java", "Spring Boot"]
 
 
-def test_enrich_uses_the_extracted_stack_when_present(conn, posting, monkeypatch):
+def test_enrich_adds_extracted_stack_to_the_scraper_stack(conn, posting, monkeypatch):
     storage.save_extractions(
         conn,
         "ashby",
-        {posting.posting_id: ExtractedPosting(is_job_posting=True, stack=["Go"])},
+        {posting.posting_id: make_extraction(stack=["java", "Go", "go"])},
     )
 
     async def no_llm(llm, texts, on_result):
@@ -100,12 +100,13 @@ def test_enrich_uses_the_extracted_stack_when_present(conn, posting, monkeypatch
 
     [out] = _run_enrich(conn, posting, "ashby")
 
-    assert out.stack == ["Go"]
+    # "Spring Boot" stays though the LLM missed it; "java" is a duplicate
+    assert out.stack == ["Java", "Spring Boot", "Go"]
 
 
 def test_enrich_saves_fresh_extractions(conn, posting, monkeypatch):
     async def extract(llm, texts, on_result):
-        extracted = ExtractedPosting(company="Fresh Co")
+        extracted = make_extraction(company="Fresh Co")
         await on_result(posting.posting_id, extracted)
         return {posting.posting_id: extracted}
 

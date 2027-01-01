@@ -1,4 +1,5 @@
 import pytest
+from factories import make_extraction
 
 from job_scraper import storage
 
@@ -177,3 +178,12 @@ def test_description_search_matches_literally(conn, posting):
     found = storage.search_postings(conn, description_include=["0.5%"])
 
     assert [c.posting_id for c in found] == ["a"]
+
+
+def test_extraction_with_null_is_job_posting_loads_as_not_a_job(conn):
+    storage.save_extractions(conn, "hackernews", {"1": make_extraction()})
+    conn.execute("UPDATE extractions SET is_job_posting = NULL")
+
+    loaded = storage.get_extractions(conn, "hackernews", ["1"])
+
+    assert loaded["1"].is_job_posting is False

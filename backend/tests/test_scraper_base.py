@@ -86,6 +86,8 @@ def test_base_scraper_defaults():
     s = Board()
     assert (s.company, s.closes_unseen, s.wants_known_ids) == (None, True, False)
     assert s.known_ids == frozenset()
+    assert s.complete is True
+    assert s.merges_copies is False
     assert s.label == "board"
 
     s.company = "acme"

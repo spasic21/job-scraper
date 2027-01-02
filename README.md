@@ -83,6 +83,8 @@ table tracks what you've applied to, independent of scraped data.
   previously open count (half by default), which usually means a partial
   failure. Hacker News sets it to 0: its thread comes back whole or not at
   all, so a new month's smaller thread closes last month's right away.
+  It's also skipped when a scraper reports that its listing was incomplete
+  (Workday, Workable), which leaves closing to the 30-day sweep.
 - Postings unseen for 30 days are closed by a final sweep, except those of
   scrapers that failed this run. A closed posting reopens if it shows up again.
 - Scrapers that only see a window of recent results (Dice, RemoteOK) set

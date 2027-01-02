@@ -3,6 +3,7 @@ stored descriptions, and don't close postings a failed scraper couldn't check.""
 
 import asyncio
 import json
+import logging
 from datetime import UTC, datetime, timedelta
 
 import httpx
@@ -40,8 +41,14 @@ class FakeWorkday:
     `rate_limit_on` (1-based). Records every request."""
 
     def __init__(
-        self, rate_limit_on: set[int] = frozenset(), detail: dict | None = None
+        self,
+        rate_limit_on: set[int] = frozenset(),
+        detail: dict | None = None,
+        total: int | None = 3,
+        pathless: int = 0,
     ):
+        self.total = total
+        self.pathless = pathless
         self.rate_limit_on = rate_limit_on
         self.detail = detail or {"jobDescription": "<p>Python role</p>"}
         self.requests: list[str] = []
@@ -58,7 +65,7 @@ class FakeWorkday:
             return httpx.Response(
                 200,
                 json={
-                    "total": 3,
+                    "total": self.total,
                     "jobPostings": [
                         {
                             "title": f"Dev {i}",
@@ -66,7 +73,8 @@ class FakeWorkday:
                             "locationsText": "2 Locations",
                         }
                         for i in range(3)
-                    ],
+                    ]
+                    + [{"title": "No link"}] * self.pathless,
                 },
             )
 
@@ -90,6 +98,43 @@ def test_normal_run_fetches_listing_and_details():
     assert len(postings) == 3
     assert all(p.description == "Python role" for p in postings)
     assert len(fake.requests) == 4  # 1 search + 3 details
+
+
+@pytest.mark.parametrize(
+    ("total", "cap", "complete", "searches"),
+    [
+        (3, 400, True, 1),
+        (5, 3, False, 1),  # over the cap
+        (5, 400, False, 2),  # page 2 repeats page 1: 6 items, 3 distinct jobs
+        (None, 400, False, 1),
+        (0, 400, False, 1),  # contradicts the 3 jobs on the page
+    ],
+)
+def test_complete_is_false_when_jobs_are_missing(
+    monkeypatch, total, cap, complete, searches
+):
+    monkeypatch.setattr(workday, "PAGE_SIZE", 3)
+    monkeypatch.setattr(workday, "MAX_JOBS_PER_SEARCH", cap)
+    fake = FakeWorkday(total=total)
+    scraper = _scraper()
+
+    [postings] = _run(fake, scraper)
+
+    assert len(postings) == 3
+    assert scraper.complete is complete
+    assert sum(r.startswith("POST") for r in fake.requests) == searches
+
+
+def test_item_without_a_link_makes_the_listing_incomplete(caplog):
+    # It can't be saved, so a stored posting for it would look unseen.
+    scraper = _scraper()
+
+    with caplog.at_level(logging.WARNING):
+        [postings] = _run(FakeWorkday(total=4, pathless=1), scraper)
+
+    assert len(postings) == 3
+    assert scraper.complete is False
+    assert "read 3 of 4 jobs (1 without a link)" in caplog.text
 
 
 def test_known_postings_skip_the_detail_request():

@@ -37,6 +37,13 @@ class Scraper(Protocol):
     # skipped or failed). run_scrape saves them without overwriting the stored
     # details, only marking them seen.
     listing_only_ids: frozenset[str]
+    # Set by fetch(): False when the scraper knows its listing is partial, so
+    # unseen postings mustn't be closed.
+    complete: bool
+    # True if fetch() merges copies of a role into one posting with the id of
+    # one copy. A partial listing can miss that copy, so run_scrape then reuses
+    # the id the role is already stored under.
+    merges_copies: bool
 
     @property
     def label(self) -> str: ...
@@ -55,6 +62,8 @@ class BaseScraper:
     wants_known_ids: ClassVar[bool] = False
     known_ids: frozenset[str] = frozenset()
     listing_only_ids: frozenset[str] = frozenset()
+    complete: bool = True
+    merges_copies: ClassVar[bool] = False
 
     @property
     def label(self) -> str:

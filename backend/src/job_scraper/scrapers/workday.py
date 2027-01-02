@@ -157,23 +157,47 @@ class WorkdayScraper(BaseScraper):
     # Run each search and return listing items keyed by externalPath, deduplicated
     async def _list(self, client: httpx.AsyncClient) -> dict[str, dict]:
         found: dict[str, dict] = {}
+        self.complete = True
 
         for search in self.searches:
             first = await self._search_page(client, search, 0)
-            total = min(first.get("total") or 0, MAX_JOBS_PER_SEARCH)
-            logger.info("workday/%s '%s': %d jobs", self.company, search, total)
+            total = first.get("total")
+            wanted = min(total or 0, MAX_JOBS_PER_SEARCH)
+            logger.info("workday/%s '%s': %d jobs", self.company, search, wanted)
 
             pages = [first]
 
-            for offset in range(PAGE_SIZE, total, PAGE_SIZE):
+            for offset in range(PAGE_SIZE, wanted, PAGE_SIZE):
                 pages.append(await self._search_page(client, search, offset))
+
+            # Distinct jobs in this search: results can shift between pages, and
+            # a repeated job would otherwise hide a skipped one. Items without a
+            # path can't be saved, so they don't count as read.
+            paths: set[str] = set()
+            pathless = 0
 
             for page in pages:
                 for item in page.get("jobPostings") or []:
                     path = item.get("externalPath")
 
                     if path:
+                        paths.add(path)
                         found.setdefault(path, item)
+                    else:
+                        pathless += 1
+
+            read = len(paths)
+
+            if read != total:
+                self.complete = False
+                logger.warning(
+                    "workday/%s '%s': read %d of %s jobs (%d without a link)",
+                    self.company,
+                    search,
+                    read,
+                    "unknown" if total is None else total,
+                    pathless,
+                )
 
         return found
 

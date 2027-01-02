@@ -45,6 +45,8 @@ def _description_html(info: dict) -> str:
 
 class WorkableScraper(BaseScraper):
     source = "workable"
+    # fetch() saves one posting per role, under its oldest city copy's id.
+    merges_copies = True
 
     def __init__(self, id: str, company: str, filters: dict[str, Any] | None = None):
         self.id = id
@@ -58,6 +60,7 @@ class WorkableScraper(BaseScraper):
         seen: set[str] = set()
         total = 0
         token = None
+        stopped_early = False
 
         for _ in range(MAX_PAGES):
             data = await get_json(
@@ -70,8 +73,13 @@ class WorkableScraper(BaseScraper):
                 timeout=20,
             )
             total = data.get("totalSize") or total
-            new = [j for j in data.get("jobs") or [] if j["id"] not in seen]
-            seen.update(j["id"] for j in new)
+            new = []
+
+            for job in data.get("jobs") or []:
+                if job["id"] not in seen:
+                    seen.add(job["id"])
+                    new.append(job)
+
             jobs.extend(new)
             token = data.get("nextPageToken")
 
@@ -80,9 +88,15 @@ class WorkableScraper(BaseScraper):
             if not new:
                 # Same jobs as before: the token isn't being honoured.
                 logger.warning("%s: page repeated earlier jobs; stopping", self.label)
+                stopped_early = True
                 break
         else:
             logger.warning("%s: stopped after %d pages", self.label, MAX_PAGES)
+            stopped_early = True
+
+        # Stopping early is fine if every job was read; without a total there's
+        # no way to tell, so count it as partial.
+        self.complete = len(jobs) >= total and not (stopped_early and not total)
 
         if len(jobs) < total:
             logger.warning("%s: got %d of %d jobs", self.label, len(jobs), total)

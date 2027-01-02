@@ -228,8 +228,12 @@ def test_workday():
         "&jobFamilyGroup=0c40f6bd1d8f10ae43ffaefd46dc7e78"
         "&jobFamilyGroup=0c40f6bd1d8f10ae43ffbd1459047e84"
     )
-    postings = _fetch(WorkdayScraper(config), "workday")
+    scraper = WorkdayScraper(config)
+    postings = _fetch(scraper, "workday")
     _check_common(postings, "workday")
+
+    # Two of the three searches have "total": 0, which is a complete result.
+    assert scraper.complete is True
 
     assert len(postings) == 2
     p = _by_id(

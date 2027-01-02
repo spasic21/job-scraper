@@ -161,9 +161,32 @@ async def run_scrape(
                     storage.count_open, scraper.source, company
                 )
 
-                await db.run(storage.save_postings, postings, scraper.listing_only_ids)
+                listing_only = scraper.listing_only_ids
 
-                if (
+                # A partial listing can miss the copy a role is stored under.
+                # Mark the stored role seen instead of saving it twice.
+                if scraper.merges_copies and not scraper.complete:
+                    copies = await db.run(
+                        storage.match_open_copies, scraper.source, company, postings
+                    )
+                    postings = [
+                        p.model_copy(
+                            update={
+                                "posting_id": copies.get(p.posting_id, p.posting_id)
+                            }
+                        )
+                        for p in postings
+                    ]
+                    listing_only = listing_only | frozenset(copies.values())
+
+                await db.run(storage.save_postings, postings, listing_only)
+
+                if scraper.closes_unseen and not scraper.complete:
+                    logger.warning(
+                        "%s: listing was incomplete; not closing unseen postings",
+                        scraper.label,
+                    )
+                elif (
                     scraper.closes_unseen
                     and postings
                     and len(postings) >= previously_open * scraper.min_close_ratio

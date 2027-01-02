@@ -2,9 +2,11 @@
 #9: its storage calls run off the event loop, one at a time."""
 
 import asyncio
+import logging
 import threading
 
 import httpx
+import pytest
 from factories import make_extraction
 
 from job_scraper import storage
@@ -253,3 +255,72 @@ def test_much_smaller_result_still_closes_nothing_by_default(
     _scrape_with(conn, monkeypatch, Partial())
 
     assert len(_open_ids(conn, "ashby")) == 11
+
+
+@pytest.mark.parametrize(("complete", "still_open"), [(False, 10), (True, 8)])
+def test_incomplete_listing_closes_nothing(
+    conn, posting, monkeypatch, caplog, complete, still_open
+):
+    # #36: 8 of 10 is above min_close_ratio, so only `complete` blocks closing.
+    postings = [
+        posting.model_copy(update={"company": "acme", "posting_id": f"job-{i}"})
+        for i in range(10)
+    ]
+    storage.save_postings(conn, postings)
+
+    class Board(BaseScraper):
+        source, company = "ashby", "acme"
+
+        async def fetch(self, client):
+            self.complete = complete
+            return postings[:8]
+
+    with caplog.at_level(logging.WARNING):
+        _scrape_with(conn, monkeypatch, Board())
+
+    assert len(_open_ids(conn, "ashby")) == still_open
+    assert ("ashby/acme: listing was incomplete" in caplog.text) is not complete
+
+
+@pytest.mark.parametrize("dismissed", [False, True])
+def test_partial_listing_reuses_the_id_of_a_merged_role(
+    conn, posting, monkeypatch, dismissed
+):
+    # Copy "a" is the stored one; a partial run only reads copy "b".
+    a = posting.model_copy(update={"posting_id": "a", "location": "Remote (NY, LA)"})
+    b = posting.model_copy(update={"posting_id": "b", "location": "Remote (LA)"})
+    storage.save_postings(conn, [a])
+    storage.set_dismissed(conn, "ashby", "a", dismissed)
+
+    class Board(BaseScraper):
+        source, company, merges_copies = "ashby", "Acme", True
+
+        async def fetch(self, client):
+            self.complete = False
+            return [b]
+
+    before = storage.get_posting(conn, "ashby", "a")
+    summary = _scrape_with(conn, monkeypatch, Board())
+
+    assert _open_ids(conn, "ashby") == {"a"}
+    assert summary["new_postings"] == 0
+    assert storage.get_posting(conn, "ashby", "a").location == before.location
+    assert len(storage.search_postings(conn)) == (0 if dismissed else 1)
+    last_seen = conn.execute("SELECT last_seen FROM postings").fetchone()[0]
+    assert last_seen > summary["started"]
+
+
+def test_complete_listing_replaces_a_merged_role_whose_copy_is_gone(
+    conn, posting, monkeypatch
+):
+    storage.save_postings(conn, [posting.model_copy(update={"posting_id": "a"})])
+
+    class Board(BaseScraper):
+        source, company, merges_copies = "ashby", "Acme", True
+
+        async def fetch(self, client):
+            return [posting.model_copy(update={"posting_id": "b"})]
+
+    _scrape_with(conn, monkeypatch, Board())
+
+    assert _open_ids(conn, "ashby") == {"b"}

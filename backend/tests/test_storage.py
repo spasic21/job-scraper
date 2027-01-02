@@ -187,3 +187,36 @@ def test_extraction_with_null_is_job_posting_loads_as_not_a_job(conn):
     loaded = storage.get_extractions(conn, "hackernews", ["1"])
 
     assert loaded["1"].is_job_posting is False
+
+
+def test_match_open_copies(conn, posting):
+    def make(posting_id, **fields):
+        return posting.model_copy(update={"posting_id": posting_id, **fields})
+
+    def match(*postings):
+        return storage.match_open_copies(conn, "ashby", "Acme", list(postings))
+
+    storage.save_postings(
+        conn,
+        [
+            make("a"),
+            make("empty", title="Empty", description=None),
+            make("other", title="Other", company="Globex"),
+            make("closed", title="Closed"),
+        ],
+    )
+    conn.execute("UPDATE postings SET closed_at = 'x' WHERE posting_id = 'closed'")
+
+    assert match(make("b")) == {"b": "a"}
+    # A stored posting is matched once, and not if this run returned it.
+    assert match(make("b"), make("c")) == {"b": "a"}
+    assert match(make("a"), make("b")) == {}
+
+    assert match(make("b", description="Edited")) == {}
+    assert match(make("b", title="Empty", description=None)) == {}
+    assert match(make("b", title="Other")) == {}
+    assert match(make("b", title="Closed")) == {}
+
+    # Already open under its own id.
+    storage.save_postings(conn, [make("b")])
+    assert match(make("b")) == {}

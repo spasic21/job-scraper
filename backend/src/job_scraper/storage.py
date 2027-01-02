@@ -325,6 +325,48 @@ def save_postings(
         conn.executemany(POSTINGS_SEEN_UPSERT, seen)
 
 
+def match_open_copies(
+    conn: sqlite3.Connection,
+    source: str,
+    company: str | None,
+    postings: list[JobPosting],
+) -> dict[str, str]:
+    """Map the ids of `postings` to the open stored posting with the same title
+    and description, for roles already stored under another copy's id. Postings
+    that are open under their own id, or have no description, aren't matched."""
+
+    sql = """
+        SELECT posting_id, title, description FROM postings
+        WHERE source = ? AND closed_at IS NULL
+    """
+    params: list[str] = [source]
+
+    if company is not None:
+        sql += " AND company = ?"
+        params.append(company)
+
+    rows = conn.execute(f"{sql} ORDER BY first_seen, posting_id", params).fetchall()
+    open_ids = {row["posting_id"] for row in rows}
+    returned = {p.posting_id for p in postings}
+    stored: dict[tuple[str, str], list[str]] = {}
+
+    for row in rows:
+        if row["description"] and row["posting_id"] not in returned:
+            key = (row["title"], row["description"])
+            stored.setdefault(key, []).append(row["posting_id"])
+
+    matches: dict[str, str] = {}
+
+    for p in postings:
+        if p.posting_id in open_ids or not p.description:
+            continue
+
+        if ids := stored.get((p.title, p.description)):
+            matches[p.posting_id] = ids.pop(0)
+
+    return matches
+
+
 def count_new_since(conn: sqlite3.Connection, timestamp: str) -> int:
     return conn.execute(
         "SELECT COUNT(*) FROM postings WHERE first_seen > ?", (timestamp,)
